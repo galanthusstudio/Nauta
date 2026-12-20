@@ -71,7 +71,7 @@ fun Screen(granted: Int, query: String?, queryUsed: () -> Unit, askPermission: (
     LaunchedEffect(Unit) { ctl.onHold = { if (!Hub.navigating) Hub.goPoint(it) }; ctl.onPickRoute = { Hub.choose(it) } }
     LaunchedEffect(Hub.here) { Hub.here?.let { ctl.position(it, if (Hub.navigating) Hub.step else null) } }
     LaunchedEffect(Hub.routes, Hub.chosen, Hub.dest) { ctl.draw() }
-    LaunchedEffect(Hub.routes, Hub.dest, sheet) { if (Hub.dest != null && !Hub.navigating) { delay(80); ctl.overview(sheet) } }
+    LaunchedEffect(Hub.routes, Hub.dest, sheet) { if (Hub.dest != null && !Hub.navigating) ctl.overview(sheet) }
     var was by remember { mutableStateOf(Hub.navigating) }
     LaunchedEffect(Hub.navigating) { if (Hub.navigating) { tab = 0; searching = false; ctl.follow() } else if (was) ctl.calm(); was = Hub.navigating }
     LaunchedEffect(query) { if (query != null && !Hub.navigating) { start = query; slot = null; tab = 0; searching = true; queryUsed() } }

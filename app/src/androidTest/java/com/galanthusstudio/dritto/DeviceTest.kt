@@ -19,7 +19,7 @@ import java.io.File
 /** Prova vera sull'emulatore: cerca un indirizzo, calcola il percorso coi server reali e lo guida con un GPS simulato. */
 @OptIn(ExperimentalTestApi::class)
 class DeviceTest {
-    @get:Rule(order = 0) val perm: GrantPermissionRule = GrantPermissionRule.grant(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION, android.Manifest.permission.POST_NOTIFICATIONS)
+    @get:Rule(order = 0) val perm: GrantPermissionRule = GrantPermissionRule.grant(*listOfNotNull(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION, if (android.os.Build.VERSION.SDK_INT >= 33) android.Manifest.permission.POST_NOTIFICATIONS else null).toTypedArray())
     @get:Rule(order = 1) val ui = createAndroidComposeRule<MainActivity>()
     private val ins = InstrumentationRegistry.getInstrumentation()
     private val garbatella = P(41.8600, 12.4870)
