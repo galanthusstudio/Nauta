@@ -46,7 +46,7 @@ object Api {
     }.getOrNull()
 
     fun parsePlaces(body: String, q: String): List<Place> {
-        val fs = JSONObject(body).getJSONArray("features"); val out = ArrayList<Place>()
+        val fs = JSONObject(body).getJSONArray("features"); val out = ArrayList<Place>(); val address = ArrayList<Place>()
         val number = Regex("\\b\\d{1,4}\\s?[a-zA-Z]?\\b").containsMatchIn(q)
         for (i in 0 until fs.length()) {
             val f = fs.getJSONObject(i); val pr = f.getJSONObject("properties"); val c = f.getJSONObject("geometry").getJSONArray("coordinates")
@@ -58,9 +58,11 @@ object Api {
             val detail = listOf(street, s("district").ifEmpty { s("locality") }, listOf(s("postcode"), s("city")).filter { it.isNotEmpty() }.joinToString(" "), s("county").takeIf { s("city").isEmpty() } ?: "", s("country").takeIf { s("countrycode") != "IT" } ?: "")
                 .filter { it.isNotEmpty() && it != name }.distinct().joinToString(" · ")
             val street2 = s("osm_key") == "highway"
-            out += Place(name, detail, P(c.getDouble(1), c.getDouble(0)), !(number && street2 && house.isEmpty()))
+            // chi scrive un civico cerca l'indirizzo: prima quello, poi i locali che hanno lo stesso indirizzo
+            val list = if (number && house.isNotEmpty() && s("name").isEmpty() && Regex("\\b${Regex.escape(house)}\\b", RegexOption.IGNORE_CASE).containsMatchIn(q)) address else out
+            list += Place(name, detail, P(c.getDouble(1), c.getDouble(0)), !(number && street2 && house.isEmpty()))
         }
-        return out.distinctBy { it.name + it.detail }
+        return (address + out).distinctBy { it.name + it.detail }
     }
 
     /** Percorsi trovati, il migliore per primo. */

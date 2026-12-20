@@ -209,7 +209,7 @@ private fun BoxScope.NavOverlay(ctl: MapCtl) {
                     }
                 }
             }
-            if (then != null && s?.arrived != true && m.meters < 250 && then.turn != Turn.ARRIVE) Row(Modifier.fillMaxWidth().background(Color.Black.copy(alpha = .22f)).padding(horizontal = 18.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (then != null && s?.arrived != true && m.meters < 250 && then.turn != Turn.ARRIVE && !(m.turn == Turn.ROUNDABOUT && then.turn == Turn.ROUNDABOUT && then.exit == 0)) Row(Modifier.fillMaxWidth().background(Color.Black.copy(alpha = .22f)).padding(horizontal = 18.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Poi", color = Color.White.copy(alpha = .85f)); Spacer(Modifier.width(10.dp)); TurnIcon(then.turn, then.exit, Modifier.size(28.dp))
                 Spacer(Modifier.width(10.dp)); Text(then.text.trimEnd('.'), color = Color.White.copy(alpha = .85f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }

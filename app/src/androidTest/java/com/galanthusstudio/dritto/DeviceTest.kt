@@ -24,7 +24,7 @@ class DeviceTest {
     private val ins = InstrumentationRegistry.getInstrumentation()
     private val garbatella = P(41.8600, 12.4870)
 
-    private fun shot(n: String) { ui.waitForIdle(); Thread.sleep(700); ins.uiAutomation.takeScreenshot()?.let { b -> File(ins.targetContext.getExternalFilesDir(null), "$n.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 90, it) } } }
+    private fun shot(n: String, map: Boolean = true) { ui.waitForIdle(); if (map) { MapCtl.idle = false; var w = 0; Thread.sleep(2500); while (!MapCtl.idle && w++ < 40) Thread.sleep(500); Thread.sleep(1500) }; ins.uiAutomation.takeScreenshot()?.let { b -> File(ins.targetContext.getExternalFilesDir(null), "$n.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 90, it) } } }
     private fun fix(p: P, bearing: Double, speed: Double) = ins.runOnMainSync { Hub.onFix(Location(LocationManager.GPS_PROVIDER).apply { latitude = p.lat; longitude = p.lon; this.bearing = bearing.toFloat(); this.speed = speed.toFloat(); accuracy = 6f; time = System.currentTimeMillis(); elapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos() }) }
     private fun at(r: Route, d: Double): Pair<P, Double> {
         val i = r.cum.indexOfLast { it <= d }.coerceIn(0, r.points.size - 2); val a = r.points[i]; val b = r.points[i + 1]
@@ -38,7 +38,7 @@ class DeviceTest {
         Thread.sleep(9000); shot("01-mappa")
         ui.onNodeWithTag("cerca").performClick()
         ui.onNodeWithTag("campo").performTextInput("via del corso 18 roma")
-        ui.waitUntilAtLeastOneExists(hasTestTag("luogo"), 20000); Thread.sleep(1500); shot("02-ricerca")
+        ui.waitUntilAtLeastOneExists(hasTestTag("luogo"), 20000); Thread.sleep(1500); shot("02-ricerca", false)
         ui.onAllNodesWithTag("luogo")[0].performClick()
         ui.waitUntil(40000) { Hub.routes.isNotEmpty() || Hub.error != null }
         assertNull(Hub.error); Thread.sleep(6000); shot("03-percorso")
@@ -73,8 +73,8 @@ class DeviceTest {
     }
 
     @Test fun t3_schermate() {
-        ui.onNodeWithText("Luoghi").performClick(); shot("10-luoghi")
-        ui.onNodeWithText("Impostazioni").performClick(); shot("11-impostazioni")
+        ui.onNodeWithText("Luoghi").performClick(); shot("10-luoghi", false)
+        ui.onNodeWithText("Impostazioni").performClick(); shot("11-impostazioni", false)
     }
 
     @Test fun t4_serverDiRiserva() = runBlocking {

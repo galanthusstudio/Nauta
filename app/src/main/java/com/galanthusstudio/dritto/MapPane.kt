@@ -20,6 +20,7 @@ import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.location.LocationComponentActivationOptions
 import org.maplibre.android.location.LocationComponentOptions
 import org.maplibre.android.location.OnCameraTrackingChangedListener
+import org.maplibre.android.location.OnLocationCameraTransitionListener
 import org.maplibre.android.location.modes.CameraMode
 import org.maplibre.android.location.modes.RenderMode
 import org.maplibre.android.maps.MapLibreMap
@@ -44,6 +45,7 @@ class MapCtl(private val ctx: Context) {
     private var dark: Boolean? = null
     private var zoom = 0.0
     private var centered = false
+    private var moving = false // passaggio alla visuale di guida in corso
     private val d = ctx.resources.displayMetrics.density
     var following by mutableStateOf(true); private set
     var loaded by mutableStateOf(false); private set
@@ -52,8 +54,10 @@ class MapCtl(private val ctx: Context) {
 
     init {
         view.onCreate(Bundle())
+        view.addOnDidBecomeIdleListener { idle = true }
         view.getMapAsync { m ->
             map = m
+            m.addOnCameraMoveListener { idle = false }
             m.uiSettings.apply { isCompassEnabled = true; compassGravity = Gravity.TOP or Gravity.END; setCompassMargins(0, px(150), px(16), 0)
                 isLogoEnabled = false; attributionGravity = Gravity.BOTTOM or Gravity.START; setAttributionMargins(px(8), 0, 0, px(8)) }
             m.cameraPosition = CameraPosition.Builder().target(LatLng(42.4, 12.6)).zoom(5.0).build()
@@ -73,14 +77,33 @@ class MapCtl(private val ctx: Context) {
         dark = night; val m = map ?: return
         style = null
         m.setStyle(Style.Builder().fromUri("https://tiles.openfreemap.org/styles/" + if (night) "dark" else "bright")) { s ->
-            style = s; names(s); layers(s, night); locate(m, s); draw(); loaded = true
+            style = s; names(s); if (night) brighten(s); layers(s, night); locate(m, s); draw(); loaded = true
         }
     }
 
     /** I nomi in italiano, non in inglese. */
     private fun names(s: Style) = s.layers.filterIsInstance<SymbolLayer>().forEach { l ->
-        val t = runCatching { l.textField.expression?.toString() ?: l.textField.value?.toString() }.getOrNull() ?: ""
-        if ("name" in t) l.setProperties(textField(coalesce(get("name:it"), get("name"), literal(""))))
+        val ref = "shield" in l.id || "motorway" in l.id || "oneway" in l.id // sigle delle strade (SS1, A24): restano così
+        if (!ref) l.setProperties(textField(coalesce(get("name:it"), get("name"), literal(""))))
+    }
+
+    /** Lo stile scuro di serie è quasi nero: strade e nomi vanno resi leggibili alla guida. */
+    private fun brighten(s: Style) = s.layers.forEach { l ->
+        fun c(v: String) = Color.parseColor(v)
+        when (l) {
+            is BackgroundLayer -> l.setProperties(backgroundColor(c("#1A2029")))
+            is FillLayer -> l.setProperties(fillColor(c(when { l.id == "water" -> "#14304B"; "wood" in l.id || "park" in l.id -> "#1C2E28"; l.id == "building" -> "#232C39"; "resid" in l.id -> "#1D242F"; else -> "#1F2631" })))
+            is LineLayer -> when {
+                "casing" in l.id -> l.setProperties(lineColor(c("#12161D")))
+                "motorway" in l.id -> l.setProperties(lineColor(c("#7A6C48")))
+                "highway_major" in l.id -> l.setProperties(lineColor(c("#566479")))
+                l.id == "highway_minor" -> l.setProperties(lineColor(c("#3F4B5C")), lineOpacity(1f))
+                l.id == "highway_path" -> l.setProperties(lineColor(c("#333D4B")))
+                l.id == "waterway" -> l.setProperties(lineColor(c("#14304B")))
+            }
+            is SymbolLayer -> if ("oneway" !in l.id) l.setProperties(textColor(c(if ("motorway" in l.id) "#EAD9A8" else if ("water" in l.id) "#7FA6CC" else "#C9D3E2")), textHaloColor(c("#151A22")), textHaloWidth(1.4f))
+            else -> {}
+        }
     }
 
     private fun layers(s: Style, night: Boolean) {
@@ -126,7 +149,7 @@ class MapCtl(private val ctx: Context) {
         if (Hub.navigating && following) {
             val far = step != null && step.toNext > 700
             val z = when { Hub.mode != Mode.CAR -> 17.2; l.speed > 25 && far -> 14.8; l.speed > 16 && far -> 15.7; l.speed > 10 && far -> 16.3; else -> 17.0 }
-            if (abs(z - zoom) > 0.2) { zoom = z; c.zoomWhileTracking(z, 900) }
+            if (!moving && abs(z - zoom) > 0.2) { zoom = z; c.zoomWhileTracking(z, 900) }
         }
     }
 
@@ -134,9 +157,12 @@ class MapCtl(private val ctx: Context) {
         following = true; val c = loc() ?: return; render()
         if (Hub.here == null) { centered = false; return }
         if (Hub.navigating) {
-            zoom = 17.0
-            c.setCameraMode(CameraMode.TRACKING_GPS, 700L, 17.0, null, 50.0, null)
-            view.postDelayed({ if (Hub.navigating && following) loc()?.paddingWhileTracking(doubleArrayOf(0.0, view.height * 0.38, 0.0, 0.0), 400) }, 750)
+            zoom = 17.0; moving = true
+            c.setCameraMode(CameraMode.TRACKING_GPS, 700L, 17.0, null, 50.0, object : OnLocationCameraTransitionListener {
+                // a visuale ferma si abbassa la freccia, così si vede più strada davanti
+                override fun onLocationCameraTransitionFinished(mode: Int) { moving = false; if (Hub.navigating && following) view.post { loc()?.paddingWhileTracking(doubleArrayOf(0.0, view.height * 0.38, 0.0, 0.0), 400) } }
+                override fun onLocationCameraTransitionCanceled(mode: Int) { moving = false }
+            })
         } else {
             c.setCameraMode(CameraMode.TRACKING, 600L, 15.5, 0.0, 0.0, null)
         }
@@ -163,6 +189,8 @@ class MapCtl(private val ctx: Context) {
         val b = LatLngBounds.Builder(); rs.forEach { r -> r.points.forEach { b.include(LatLng(it.lat, it.lon)) } }
         runCatching { m.animateCamera(CameraUpdateFactory.newLatLngBounds(b.build(), 0.0, 0.0, px(40), px(110), px(40), bottom + px(30)), 700) }
     }
+
+    companion object { @Volatile var idle = false } // mappa ferma e disegnata: serve alle prove
 }
 
 @Composable

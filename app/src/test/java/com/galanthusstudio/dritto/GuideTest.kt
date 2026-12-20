@@ -70,6 +70,12 @@ class GuideTest {
         assertEquals(1.0, Geo.angle(0.0, 359.0), 1e-9); assertEquals(180.0, Geo.angle(10.0, 190.0), 1e-9)
     }
 
+    @Test fun primaIndirizzo() {
+        fun f(p: String) = """{"geometry":{"coordinates":[12.47,41.9]},"properties":{$p,"street":"Via del Corso","housenumber":"18","city":"Roma","countrycode":"IT"}}"""
+        val l = Api.parsePlaces("""{"features":[${f("\"name\":\"Museo\"")},${f("\"osm_key\":\"place\"")}]}""", "via del corso 18 roma")
+        assertEquals(listOf("Via del Corso, 18", "Museo"), l.map { it.name })
+    }
+
     @Test fun frasi() {
         assertEquals("Svolta a destra, poi svolta a sinistra su Via Roma.", Api.tidy("Svolta a destra. poi Svolta a sinistra su Via Roma."))
         assertEquals("Entra nella rotonda e prendi la seconda uscita per Via Roma.", Api.tidy("Entra nella rotonda e prendi la 2a uscita per Via Roma."))
