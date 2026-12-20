@@ -28,7 +28,8 @@ for i in 1 2 3 4 5 6; do adb emu geo fix 12.4870 41.8600; sleep 3; done
 tap() { for i in 1 2 3 4 5 6; do adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; B=$(adb shell cat /sdcard/u.xml | grep -oE "text=\"$1\"[^>]*bounds=\"[^\"]*\"" | head -1 | grep -oE "[0-9]+" | tail -4 | tr '\n' ' '); set -- "$1" $B; [ -n "$5" ] && { adb shell input tap $((($2+$4)/2)) $((($3+$5)/2)); echo "tocco $1"; return; }; sleep 4; done; echo "non trovo $1"; }
 adb shell am force-stop com.google.android.apps.nexuslauncher; sleep 10
 adb exec-out screencap -p > prove/finale-1.png
-tap Avvia; sleep 5
+sleep 15 # il percorso deve essere pronto
+for k in 1 2 3; do tap Avvia; sleep 6; adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; adb shell cat /sdcard/u.xml | grep -q 'text="Termina"' && { echo "guida partita"; break; }; done
 # finestrella: tasto Home, app recenti, tasto Indietro
 pinned() { adb shell dumpsys activity activities | grep -qiE "windowingMode=pinned|mode=pinned" && echo "finestrella $1: SI" || echo "finestrella $1: NO"; }
 adb shell input keyevent 3; sleep 5; pinned home | tee prove/pip.txt; adb exec-out screencap -p > prove/pip-home.png

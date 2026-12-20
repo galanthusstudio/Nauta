@@ -94,6 +94,7 @@ class DeviceTest {
             Log.i("DRITTO", "CIVICO $q -> " + l.take(3).joinToString(" | ") { "${it.name} [${it.detail}] n=${it.number}" })
             assertTrue("nessun risultato per $q", l.isNotEmpty())
             val first = l.first(); assertTrue("manca il civico in ${first.name}", first.name.contains(Api.civic(q)!!))
+            val town = Api.townWords(q); if (town.isNotEmpty()) assertTrue("città sbagliata per $q: ${first.detail}", first.detail.lowercase().contains(town.first()))
             if (first.number.isNotEmpty()) {
                 val r = Api.locateNumber(first)
                 Log.i("DRITTO", "CIVICO   trovato: ${r.name} [${r.detail}] esatto=${r.exact} a ${Geo.dist(r.at, first.at).toInt()} m dalla via")

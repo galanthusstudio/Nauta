@@ -87,6 +87,12 @@ class GuideTest {
         assertEquals("Via 4 Novembre", b.name); assertEquals("", b.number); assertEquals("Via 4 Novembre", b.street)
     }
 
+    @Test fun stessaVia() {
+        assertTrue(Api.sameStreet("via garibaldi 5 torino", "Via Giuseppe Garibaldi")); assertFalse(Api.sameStreet("via roma 12 frascati", "Via del Fontanile Tuscolano"))
+        assertTrue(Api.sameStreet("corso vittorio emanuele 30 napoli", "Corso Vittorio Emanuele III")); assertEquals(listOf("frascati"), Api.townWords("via roma 12 frascati"))
+        assertEquals(emptyList<String>(), Api.townWords("via roma 12"))
+    }
+
     @Test fun frasi() {
         assertEquals("Svolta a destra, poi svolta a sinistra su Via Roma.", Api.tidy("Svolta a destra. poi Svolta a sinistra su Via Roma."))
         assertEquals("Entra nella rotonda e prendi la seconda uscita per Via Roma.", Api.tidy("Entra nella rotonda e prendi la 2a uscita per Via Roma."))
