@@ -53,8 +53,9 @@ object Api {
         val (code2, body2) = call(Request.Builder().url(u.build()))
         if (code2 != 200) return l
         val streets = parsePlaces(body2, q2).filter { it.street.isNotEmpty() && !Regex("\\b${Regex.escape(want)}\\b", RegexOption.IGNORE_CASE).containsMatchIn(it.street) }
-            .distinctBy { it.street + it.city }.map { it.copy(name = "${it.street}, $want", number = want) }
-        return (streets + l).distinctBy { it.name + it.detail }
+            .filter { sameStreet(q, it.street) }.distinctBy { it.street + it.city }.map { it.copy(name = "${it.street}, $want", number = want) }
+            .sortedBy { if (inTown(it, town)) 0 else 1 }
+        return (streets + l.sortedBy { if (sameStreet(q, it.street.ifEmpty { it.name.substringBeforeLast(",") })) 0 else 1 }).distinctBy { it.name + it.detail }
     }
 
     suspend fun reverse(p: P): Place? = runCatching {
@@ -103,7 +104,7 @@ object Api {
     fun sameStreet(q: String, street: String): Boolean {
         val w = words(street).filter { it !in generic && !Regex("^[ivxl]+$").matches(it) }
         val qw = words(q).toSet()
-        return w.isEmpty() || w.last() in qw || w.count { it in qw } >= 2
+        return w.isEmpty() || w.last() in qw // Via Giulio Cesare Ceccarelli non è Via Giulio Cesare
     }
     /** Le parole scritte dopo il civico: di solito la città (via roma 12 frascati). */
     fun townWords(q: String): List<String> {

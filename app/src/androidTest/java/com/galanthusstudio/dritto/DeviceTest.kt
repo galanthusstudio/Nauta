@@ -89,7 +89,7 @@ class DeviceTest {
     }
 
     @Test fun t5_civici() = runBlocking {
-        for (q in listOf("via tuscolana 500 roma", "via appia nuova 100 roma", "via casilina 300 roma", "via ostiense 160 roma", "via nomentana 200", "via roma 12 frascati", "corso vittorio emanuele 30 napoli", "via garibaldi 5 torino")) {
+        for (q in listOf("via giulio cesare 2 roma", "via tuscolana 500 roma", "via appia nuova 100 roma", "via casilina 300 roma", "via ostiense 160 roma", "via nomentana 200", "via roma 12 frascati", "corso vittorio emanuele 30 napoli", "via garibaldi 5 torino")) {
             val l = Api.search(q, garbatella)
             Log.i("DRITTO", "CIVICO $q -> " + l.take(3).joinToString(" | ") { "${it.name} [${it.detail}] n=${it.number}" })
             assertTrue("nessun risultato per $q", l.isNotEmpty())

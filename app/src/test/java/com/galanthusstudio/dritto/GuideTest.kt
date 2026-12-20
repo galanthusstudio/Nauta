@@ -88,7 +88,7 @@ class GuideTest {
     }
 
     @Test fun stessaVia() {
-        assertTrue(Api.sameStreet("via garibaldi 5 torino", "Via Giuseppe Garibaldi")); assertFalse(Api.sameStreet("via roma 12 frascati", "Via del Fontanile Tuscolano"))
+        assertTrue(Api.sameStreet("via garibaldi 5 torino", "Via Giuseppe Garibaldi")); assertFalse(Api.sameStreet("via roma 12 frascati", "Via del Fontanile Tuscolano")); assertFalse(Api.sameStreet("via giulio cesare 2 roma", "Via Giulio Cesare Ceccarelli")); assertTrue(Api.sameStreet("via giulio cesare 2 roma", "Viale Giulio Cesare"))
         assertTrue(Api.sameStreet("corso vittorio emanuele 30 napoli", "Corso Vittorio Emanuele III")); assertEquals(listOf("frascati"), Api.townWords("via roma 12 frascati"))
         assertEquals(emptyList<String>(), Api.townWords("via roma 12"))
     }
