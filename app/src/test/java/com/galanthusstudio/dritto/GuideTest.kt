@@ -1,0 +1,72 @@
+package com.galanthusstudio.dritto
+
+import org.junit.Assert.*
+import org.junit.Test
+import kotlin.math.cos
+
+class GuideTest {
+    // 1 km a nord, poi 1 km a est, poi arrivo
+    private val k = 1 / 111195.0
+    private val o = P(41.86, 12.48)
+    private fun at(n: Double, e: Double) = P(o.lat + n * k, o.lon + e * k / cos(Math.toRadians(41.86)))
+    private fun route(): Route {
+        val pts = (0..10).map { at(it * 100.0, 0.0) } + (1..10).map { at(1000.0, it * 100.0) }
+        val ms = listOf(
+            Maneuver(Turn.DEPART, "Vai a nord", "", "", "Continua per 1 chilometro.", 0, 1000.0, 80.0),
+            Maneuver(Turn.RIGHT, "Svolta a destra", "Svolta a destra in Via Roma.", "Svolta a destra in Via Roma.", "Continua per 1 chilometro.", 10, 1000.0, 80.0),
+            Maneuver(Turn.ARRIVE, "Arrivo", "", "", "", 20, 0.0, 0.0))
+        return Route(pts, ms, 2000.0, 160.0, false)
+    }
+
+    @Test fun guidaCompleta() {
+        val g = Guide(route(), Mode.CAR); val said = ArrayList<String>(); var last: Step? = null
+        for (i in 0..145) {
+            val d = i * 14.0
+            val noise = if (i % 2 == 0) 6.0 else -6.0
+            val p = if (d <= 1000) at(d, noise) else at(1000 + noise, minOf(d - 1000, 1000.0))
+            last = g.update(p, if (d <= 1000) 0.0 else 90.0, 14.0, 8.0)
+            assertFalse("fuori strada a $d", last.offRoute)
+            said += last.say
+        }
+        println(said)
+        assertEquals(listOf("Tra 300 metri, svolta a destra in Via Roma.", "Svolta a destra in Via Roma.", "Continua per 1 chilometro.", "Tra 300 metri sarai arrivato.", "Sei arrivato a destinazione."), said)
+        assertTrue(last!!.arrived)
+    }
+
+    @Test fun svoltaSbagliata() {
+        val g = Guide(route(), Mode.CAR); var n = 0
+        for (i in 0..70) g.update(at(i * 14.0, 0.0), 0.0, 14.0, 8.0)
+        for (i in 1..10) { n++; if (g.update(at(1000 + i * 14.0, 0.0), 0.0, 14.0, 8.0).offRoute) break }
+        assertTrue("ricalcolo troppo lento: $n", n <= 7)
+    }
+
+    @Test fun inversioneDiMarcia() {
+        val g = Guide(route(), Mode.CAR); var n = 0
+        for (i in 0..40) g.update(at(i * 14.0, 0.0), 0.0, 14.0, 8.0)
+        for (i in 1..10) { n++; if (g.update(at(560 - i * 14.0, 0.0), 180.0, 14.0, 8.0).offRoute) break }
+        assertEquals(3, n)
+    }
+
+    @Test fun unSaltoDelGpsNonRicalcola() {
+        val g = Guide(route(), Mode.CAR)
+        for (i in 0..20) g.update(at(i * 14.0, 0.0), 0.0, 14.0, 8.0)
+        assertFalse(g.update(at(290.0, 120.0), 0.0, 14.0, 8.0).offRoute)
+        assertFalse(g.update(at(308.0, 0.0), 0.0, 14.0, 8.0).offRoute)
+    }
+
+    @Test fun galleria() { // 700 m senza GPS, poi si riaggancia
+        val g = Guide(route(), Mode.CAR)
+        for (i in 0..20) g.update(at(i * 14.0, 0.0), 0.0, 14.0, 8.0)
+        val s = g.update(at(980.0, 0.0), 0.0, 14.0, 8.0)
+        assertEquals(980.0, s.done, 5.0); assertFalse(s.offRoute)
+    }
+
+    @Test fun numeri() {
+        assertEquals("1 chilometro", Say.meters(1010.0)); assertEquals("1,5 chilometri", Say.meters(1480.0))
+        assertEquals("350 metri".length, 9); assertEquals("1 h 5 min", Say.time(3900.0)); assertEquals("2,3 km", Say.short(2310.0))
+        assertEquals("1 km", Say.short(960.0))
+        val d = Geo.decode("_p~iF~ps|U_ulLnnqC_mqNvxq`@", 1e5)
+        assertEquals(38.5, d[0].lat, 1e-9); assertEquals(-126.453, d[2].lon, 1e-9)
+        assertEquals(1.0, Geo.angle(0.0, 359.0), 1e-9); assertEquals(180.0, Geo.angle(10.0, 190.0), 1e-9)
+    }
+}

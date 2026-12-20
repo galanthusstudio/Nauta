@@ -1,0 +1,163 @@
+package com.galanthusstudio.dritto
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.concurrent.TimeUnit
+
+data class Place(val name: String, val detail: String, val at: P, val exact: Boolean = true) {
+    fun json() = JSONObject().put("n", name).put("d", detail).put("lat", at.lat).put("lon", at.lon)
+    companion object { fun of(o: JSONObject) = Place(o.getString("n"), o.optString("d"), P(o.getDouble("lat"), o.getDouble("lon"))) }
+}
+
+data class Avoid(val tolls: Boolean = false, val highways: Boolean = false, val ferries: Boolean = false)
+
+class NoRoute(m: String) : Exception(m)
+
+/** Servizi liberi su dati OpenStreetMap: Photon (ricerca), Valhalla e OSRM di FOSSGIS (percorsi). Massimo 1 richiesta al secondo. */
+object Api {
+    private val http = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(25, TimeUnit.SECONDS).build()
+    private const val AGENT = "Dritto/1.0 (Android; studio.galanthus@gmail.com)"
+    private var lastRoute = 0L
+
+    private suspend fun call(r: Request.Builder): Pair<Int, String> = withContext(Dispatchers.IO) {
+        http.newCall(r.header("User-Agent", AGENT).build()).execute().use { it.code to (it.body?.string() ?: "") }
+    }
+
+    suspend fun search(q: String, near: P?): List<Place> {
+        val u = "https://photon.komoot.io/api".toHttpUrl().newBuilder().addQueryParameter("q", q).addQueryParameter("limit", "12")
+        // posizione arrotondata (~1 km): basta per dare la precedenza ai posti vicini
+        near?.let { u.addQueryParameter("lat", "%.2f".format(java.util.Locale.US, it.lat)).addQueryParameter("lon", "%.2f".format(java.util.Locale.US, it.lon)) }
+        val (code, body) = call(Request.Builder().url(u.build()))
+        if (code != 200) throw java.io.IOException("ricerca $code")
+        return parsePlaces(body, q)
+    }
+
+    suspend fun reverse(p: P): Place? = runCatching {
+        val (code, body) = call(Request.Builder().url("https://photon.komoot.io/reverse?lat=${p.lat}&lon=${p.lon}"))
+        if (code == 200) parsePlaces(body, "").firstOrNull()?.copy(at = p) else null
+    }.getOrNull()
+
+    fun parsePlaces(body: String, q: String): List<Place> {
+        val fs = JSONObject(body).getJSONArray("features"); val out = ArrayList<Place>()
+        val number = Regex("\\b\\d{1,4}\\s?[a-zA-Z]?\\b").containsMatchIn(q)
+        for (i in 0 until fs.length()) {
+            val f = fs.getJSONObject(i); val pr = f.getJSONObject("properties"); val c = f.getJSONObject("geometry").getJSONArray("coordinates")
+            fun s(k: String) = pr.optString(k, "")
+            val house = s("housenumber")
+            val street = s("street").let { if (it.isNotEmpty() && house.isNotEmpty()) "$it, $house" else it }
+            val name = s("name").ifEmpty { street }.ifEmpty { s("city") }
+            if (name.isEmpty()) continue
+            val detail = listOf(street, s("district").ifEmpty { s("locality") }, listOf(s("postcode"), s("city")).filter { it.isNotEmpty() }.joinToString(" "), s("county").takeIf { s("city").isEmpty() } ?: "", s("country").takeIf { s("countrycode") != "IT" } ?: "")
+                .filter { it.isNotEmpty() && it != name }.distinct().joinToString(" · ")
+            val street2 = s("osm_key") == "highway"
+            out += Place(name, detail, P(c.getDouble(1), c.getDouble(0)), !(number && street2 && house.isEmpty()))
+        }
+        return out.distinctBy { it.name + it.detail }
+    }
+
+    /** Percorsi trovati, il migliore per primo. */
+    suspend fun route(from: P, to: P, mode: Mode, avoid: Avoid, heading: Double?): List<Route> {
+        val wait = lastRoute + 1100 - System.currentTimeMillis(); if (wait > 0) delay(wait)
+        lastRoute = System.currentTimeMillis()
+        val err = try { return valhalla(from, to, mode, avoid, heading) } catch (e: NoRoute) { throw e } catch (e: java.io.IOException) { e } catch (e: org.json.JSONException) { e }
+        // server di riserva: non sa evitare pedaggi e autostrade, quindi si usa solo se non sono stati chiesti
+        if (mode == Mode.CAR && avoid != Avoid()) throw err
+        return osrm(from, to, mode, heading)
+    }
+
+    private fun loc(p: P) = JSONObject().put("lat", p.lat).put("lon", p.lon)
+
+    suspend fun valhalla(from: P, to: P, mode: Mode, avoid: Avoid, heading: Double?): List<Route> {
+        val a = loc(from); if (heading != null && mode == Mode.CAR) a.put("heading", heading.toInt() % 360).put("heading_tolerance", 60)
+        val opt = JSONObject()
+        if (mode == Mode.CAR) { if (avoid.tolls) opt.put("use_tolls", 0); if (avoid.highways) opt.put("use_highways", 0) }
+        if (avoid.ferries) opt.put("use_ferry", 0)
+        val req = JSONObject().put("locations", JSONArray().put(a).put(loc(to))).put("costing", mode.valhalla)
+            .put("costing_options", JSONObject().put(mode.valhalla, opt)).put("language", "it-IT").put("units", "kilometers")
+        if (heading == null) req.put("alternates", 2)
+        val (code, body) = call(Request.Builder().url("https://valhalla1.openstreetmap.de/route").post(req.toString().toRequestBody("application/json".toMediaType())))
+        if (code == 400 && JSONObject(body).optInt("error_code") in setOf(154, 170, 171, 441, 442)) throw NoRoute("Nessuna strada trovata per questa destinazione")
+        if (code != 200) throw java.io.IOException("percorso $code")
+        return parseValhalla(body)
+    }
+
+    fun parseValhalla(body: String): List<Route> {
+        val o = JSONObject(body); val out = arrayListOf(trip(o.getJSONObject("trip")))
+        o.optJSONArray("alternates")?.let { for (i in 0 until it.length()) out += trip(it.getJSONObject(i).getJSONObject("trip")) }
+        return out
+    }
+
+    private fun trip(t: JSONObject): Route {
+        val leg = t.getJSONArray("legs").getJSONObject(0); val sum = t.getJSONObject("summary")
+        val pts = Geo.decode(leg.getString("shape")).let { if (it.size < 2) it + it else it }
+        val ms = leg.getJSONArray("maneuvers")
+        val list = (0 until ms.length()).map { i ->
+            val m = ms.getJSONObject(i); val text = m.optString("instruction")
+            Maneuver(turn(m.getInt("type")), text, m.optString("verbal_transition_alert_instruction").ifEmpty { text },
+                m.optString("verbal_pre_transition_instruction").ifEmpty { text }, m.optString("verbal_post_transition_instruction"),
+                m.getInt("begin_shape_index").coerceAtMost(pts.size - 1), m.getDouble("length") * 1000, m.getDouble("time"), m.optInt("roundabout_exit_count"))
+        }
+        return Route(pts, list, sum.getDouble("length") * 1000, sum.getDouble("time"), sum.optBoolean("has_toll"))
+    }
+
+    private fun turn(t: Int) = when (t) {
+        1, 2, 3 -> Turn.DEPART; 4, 5, 6 -> Turn.ARRIVE
+        9, 18, 20, 23, 37 -> Turn.SLIGHT_RIGHT; 10 -> Turn.RIGHT; 11 -> Turn.SHARP_RIGHT; 12, 13 -> Turn.UTURN
+        14 -> Turn.SHARP_LEFT; 15 -> Turn.LEFT; 16, 19, 21, 24, 38 -> Turn.SLIGHT_LEFT
+        26, 27 -> Turn.ROUNDABOUT; 28, 29 -> Turn.FERRY; else -> Turn.STRAIGHT
+    }
+
+    suspend fun osrm(from: P, to: P, mode: Mode, heading: Double?): List<Route> {
+        val b = if (heading != null && mode == Mode.CAR) "&bearings=${heading.toInt() % 360},60;" else ""
+        val (code, body) = call(Request.Builder().url("https://routing.openstreetmap.de/${mode.osrm}/route/v1/driving/${from.lon},${from.lat};${to.lon},${to.lat}?steps=true&overview=false&geometries=polyline6&alternatives=${heading == null}$b"))
+        if (code == 400 && "NoRoute" in body) throw NoRoute("Nessuna strada trovata per questa destinazione")
+        if (code != 200) throw java.io.IOException("percorso $code")
+        return parseOsrm(body)
+    }
+
+    fun parseOsrm(body: String): List<Route> {
+        val rs = JSONObject(body).getJSONArray("routes")
+        return (0 until rs.length()).map { r ->
+            val o = rs.getJSONObject(r); val st = o.getJSONArray("legs").getJSONObject(0).getJSONArray("steps")
+            val pts = ArrayList<P>(); val list = ArrayList<Maneuver>()
+            for (i in 0 until st.length()) {
+                val s = st.getJSONObject(i); val m = s.getJSONObject("maneuver")
+                val g = Geo.decode(s.getString("geometry"))
+                val begin = if (pts.isEmpty()) 0 else pts.size - 1
+                pts += if (pts.isEmpty()) g else g.drop(1)
+                val street = s.optString("name").ifEmpty { s.optString("ref") }; val type = m.getString("type"); val exit = m.optInt("exit")
+                val turn = when {
+                    type == "depart" -> Turn.DEPART; type == "arrive" -> Turn.ARRIVE
+                    type.startsWith("round") || type.startsWith("rotary") || type.startsWith("exit r") -> Turn.ROUNDABOUT
+                    else -> when (m.optString("modifier")) {
+                        "slight right" -> Turn.SLIGHT_RIGHT; "right" -> Turn.RIGHT; "sharp right" -> Turn.SHARP_RIGHT; "uturn" -> Turn.UTURN
+                        "sharp left" -> Turn.SHARP_LEFT; "left" -> Turn.LEFT; "slight left" -> Turn.SLIGHT_LEFT; else -> Turn.STRAIGHT } }
+                if (turn == Turn.STRAIGHT && type == "new name") { // solo un cambio di nome: non è una svolta
+                    val l = list.removeAt(list.size - 1)
+                    list += Maneuver(l.turn, l.text, l.alert, l.now, l.after, l.begin, l.meters + s.getDouble("distance"), l.seconds + s.getDouble("duration"), l.exit); continue
+                }
+                val into = if (street.isEmpty()) "" else " in $street"
+                val text = when (turn) {
+                    Turn.DEPART -> "Parti" + if (street.isEmpty()) "" else " da $street"
+                    Turn.ARRIVE -> "Sei arrivato a destinazione"
+                    Turn.ROUNDABOUT -> if (exit > 0) "Alla rotatoria prendi la ${exit}ª uscita$into" else "Esci dalla rotatoria$into"
+                    Turn.UTURN -> "Fai inversione a U$into"
+                    Turn.RIGHT -> "Svolta a destra$into"; Turn.LEFT -> "Svolta a sinistra$into"
+                    Turn.SHARP_RIGHT -> "Svolta stretta a destra$into"; Turn.SHARP_LEFT -> "Svolta stretta a sinistra$into"
+                    Turn.SLIGHT_RIGHT -> "Tieni la destra$into"; Turn.SLIGHT_LEFT -> "Tieni la sinistra$into"
+                    else -> "Prosegui dritto$into" } + "."
+                val len = s.getDouble("distance")
+                list += Maneuver(turn, text.dropLast(1), text, text, if (len > 100) "Continua per ${Say.meters(len)}." else "", begin, len, s.getDouble("duration"), exit)
+            }
+            Route(pts, list, o.getDouble("distance"), o.getDouble("duration"), false)
+        }
+    }
+}

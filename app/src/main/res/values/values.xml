@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">Dritto</string>
+    <style name="Theme.App" parent="android:Theme.DeviceDefault.DayNight">
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowNoTitle">true</item>
+    </style>
+</resources>
