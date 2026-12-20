@@ -38,7 +38,18 @@ object Api {
         near?.let { u.addQueryParameter("lat", "%.2f".format(java.util.Locale.US, it.lat)).addQueryParameter("lon", "%.2f".format(java.util.Locale.US, it.lon)) }
         val (code, body) = call(Request.Builder().url(u.build()))
         if (code != 200) throw java.io.IOException("ricerca $code")
-        return parsePlaces(body, q)
+        val l = parsePlaces(body, q)
+        val want = civic(q) ?: return l
+        val exact = l.filter { it.number.isEmpty() && it.name.endsWith(", $want", true) }
+        if (exact.isNotEmpty() || l.any { it.number.isNotEmpty() }) return l
+        // il civico non c'è e nemmeno la via tra i risultati (es. negozi con lo stesso numero): si cerca la via senza numero
+        val q2 = q.split(Regex("[\\s,]+")).filter { it.uppercase() != want }.joinToString(" ")
+        u.setQueryParameter("q", q2)
+        val (code2, body2) = call(Request.Builder().url(u.build()))
+        if (code2 != 200) return l
+        val streets = parsePlaces(body2, q2).filter { it.street.isNotEmpty() && !Regex("\\b${Regex.escape(want)}\\b", RegexOption.IGNORE_CASE).containsMatchIn(it.street) }
+            .distinctBy { it.street + it.city }.map { it.copy(name = "${it.street}, $want", number = want) }
+        return (streets + l).distinctBy { it.name + it.detail }
     }
 
     suspend fun reverse(p: P): Place? = runCatching {
@@ -74,7 +85,7 @@ object Api {
             list += Place(name, detail, at)
         }
         // la via col civico da cercare serve solo se quell'indirizzo non c'è già tra i risultati
-        val todo = streets.filter { st -> address.none { norm(it.name).startsWith(norm(st.street)) && it.detail.contains(st.city) } }
+        val todo = streets.filter { st -> address.none { norm(it.name).startsWith(norm(st.street)) && it.detail.contains(st.city) } }.distinctBy { it.street + it.city }
         return (address + todo + out).distinctBy { it.name + it.detail }
     }
 
