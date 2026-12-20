@@ -125,8 +125,8 @@ object Api {
         }
         // stima: civici vicini dello stesso lato, allargando la ricerca finché ce n'è uno sotto e uno sopra
         for (d in listOf(2, 6, 14, 30, 60)) {
-            fun side(k: Int) = k % 2 == base % 2
-            fun below() = found.headMap(base).keys.lastOrNull(::side); fun above() = found.tailMap(base, false).keys.firstOrNull(::side)
+            val below = { found.headMap(base).keys.lastOrNull { it % 2 == base % 2 } }
+            val above = { found.tailMap(base, false).keys.firstOrNull { it % 2 == base % 2 } }
             if (below() != null && above() != null) break
             for (k in listOf(base - d, base + d)) if (k > 0 && k !in found && (if (k < base) below() == null else above() == null)) { photon(k.toString()); delay(250) }
         }
