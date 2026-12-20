@@ -32,8 +32,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { n: a, api: 34, gpu: swiftshader_indirect }
-          - { n: c, api: 30, gpu: swiftshader_indirect }
+          - { n: a, api: 34, gpu: swangle_indirect }
+          - { n: c, api: 30, gpu: swangle_indirect }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4

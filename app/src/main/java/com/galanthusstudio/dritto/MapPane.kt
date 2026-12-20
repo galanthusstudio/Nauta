@@ -121,7 +121,7 @@ class MapCtl(private val ctx: Context) {
 
     private fun locate(m: MapLibreMap, s: Style) {
         if (!Hub.allowed()) return
-        val o = LocationComponentOptions.builder(ctx).foregroundTintColor(Color.parseColor("#2F74FF")).bearingTintColor(Color.parseColor("#2F74FF"))
+        val o = LocationComponentOptions.builder(ctx).gpsDrawable(R.drawable.ic_puck)
             .accuracyAlpha(0.12f).trackingGesturesManagement(true).trackingInitialMoveThreshold(40 * d).trackingMultiFingerMoveThreshold(400 * d).enableStaleState(false).build()
         m.locationComponent.apply {
             activateLocationComponent(LocationComponentActivationOptions.builder(ctx, s).locationComponentOptions(o).useDefaultLocationEngine(false).build())
