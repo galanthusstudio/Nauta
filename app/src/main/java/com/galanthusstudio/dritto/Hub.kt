@@ -110,6 +110,7 @@ object Hub {
         else if (navigating || now - lastGps < 15000) return // in guida conta solo il GPS vero
         here = l
         if (navigating) follow(l)
+        else origin?.let { if (dest != null && fresh(l) && Geo.dist(it, P(l.latitude, l.longitude)) > 300) plan() } // eravamo altrove: si ricalcola
     }
 
     // ---- destinazione e percorso
@@ -120,6 +121,8 @@ object Hub {
     var busy by mutableStateOf(false); private set
     var error by mutableStateOf<String?>(null); private set
     private var job: Job? = null
+    private var origin: P? = null // da dove è stato calcolato il percorso in anteprima
+    private fun fresh(l: Location?) = l != null && SystemClock.elapsedRealtimeNanos() - l.elapsedRealtimeNanos < 60_000_000_000L && (!l.hasAccuracy() || l.accuracy < 200)
     val route get() = routes.getOrNull(chosen)
 
     fun go(p: Place) {
@@ -136,13 +139,15 @@ object Hub {
 
     fun plan() {
         val to = dest ?: return
-        job?.cancel(); routes = emptyList(); chosen = 0; error = null; busy = true
+        job?.cancel(); routes = emptyList(); chosen = 0; error = null; busy = true; origin = null
         job = scope.launch {
             try {
                 var waited = 0
-                while (here == null && waited < 20) { delay(500); waited++ }
+                // l'ultima posizione nota può essere vecchia di ore: si aspetta quella vera
+                while (!fresh(here) && waited < 30) { delay(500); waited++ }
                 val h = here ?: run { error = if (!coarse()) "Serve il permesso per la posizione" else if (gpsOff) "Il GPS è spento" else "Non trovo ancora la tua posizione"; return@launch }
-                routes = Api.route(P(h.latitude, h.longitude), to.at, mode, avoid, null)
+                val p = P(h.latitude, h.longitude); origin = p
+                routes = Api.route(p, to.at, mode, avoid, null)
             } catch (e: CancellationException) { throw e }
             catch (e: NoRoute) { error = e.message }
             catch (e: Exception) { error = "Non riesco a calcolare il percorso. Controlla la connessione." }

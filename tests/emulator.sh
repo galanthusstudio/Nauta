@@ -26,6 +26,7 @@ adb emu geo fix 12.4870 41.8600
 adb shell am start -W -a android.intent.action.VIEW -d "geo:41.8763,12.4810?q=41.8763,12.4810\(Piramide\)" $P
 for i in 1 2 3 4 5 6; do adb emu geo fix 12.4870 41.8600; sleep 3; done
 tap() { for i in 1 2 3 4 5 6; do adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; B=$(adb shell cat /sdcard/u.xml | grep -oE "text=\"$1\"[^>]*bounds=\"[^\"]*\"" | head -1 | grep -oE "[0-9]+" | tail -4 | tr '\n' ' '); set -- "$1" $B; [ -n "$5" ] && { adb shell input tap $((($2+$4)/2)) $((($3+$5)/2)); echo "tocco $1"; return; }; sleep 4; done; echo "non trovo $1"; }
+adb shell am force-stop com.google.android.apps.nexuslauncher; sleep 10
 adb exec-out screencap -p > prove/finale-1.png
 tap Avvia; sleep 5
 adb shell input keyevent 26 # schermo spento
