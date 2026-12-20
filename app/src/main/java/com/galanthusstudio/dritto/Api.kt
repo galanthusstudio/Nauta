@@ -198,7 +198,7 @@ object Api {
                         return Place(name, listOf("Civico trovato", where).filter { it.isNotEmpty() }.joinToString(" · "), pt, true, p.street, p.city) } }
         }
         // stima: civici vicini dello stesso lato, allargando la ricerca finché ce n'è uno sotto e uno sopra
-        for (d in listOf(2, 6, 14, 30)) {
+        for (d in listOf(2, 10, 30)) {
             val below = { found.headMap(base).keys.lastOrNull { it % 2 == base % 2 } }
             val above = { found.tailMap(base, false).keys.firstOrNull { it % 2 == base % 2 } }
             if (below() != null && above() != null) break
@@ -211,6 +211,13 @@ object Api {
                 Place(name, "Posizione stimata tra il $lo e il $hi · $where", P(a.lat + (b.lat - a.lat) * t, a.lon + (b.lon - a.lon) * t), true, p.street, p.city) }
             lo != null && base - lo <= 20 -> Place(name, "Posizione stimata vicino al $lo · $where", same[lo]!!, true, p.street, p.city)
             hi != null && hi - base <= 20 -> Place(name, "Posizione stimata vicino al $hi · $where", same[hi]!!, true, p.street, p.city)
+            found.size >= 2 -> { // numeri lontani: si prolunga la numerazione lungo la via tra i due civici noti più vicini
+                val (a, b) = found.keys.sortedBy { kotlin.math.abs(it - base) }.take(2).sorted()
+                val pa = found[a]!!; val pb = found[b]!!
+                if (b == a || Geo.dist(pa, pb) < 30) Place(name, where, p.at, false, p.street, p.city)
+                else { val t = ((base - a).toDouble() / (b - a)).coerceIn(-1.5, 2.5)
+                    Place(name, "Posizione stimata dai civici $a e $b · $where", P(pa.lat + (pb.lat - pa.lat) * t, pa.lon + (pb.lon - pa.lon) * t), true, p.street, p.city) }
+            }
             else -> Place(name, where, p.at, false, p.street, p.city)
         }
     }
