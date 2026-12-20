@@ -48,13 +48,16 @@ object Api {
         val exact = l.filter { it.number.isEmpty() && it.name.endsWith(", $want", true) && sameStreet(q, it.name.substringBeforeLast(",")) }
         if (exact.isNotEmpty() || l.any { it.number.isNotEmpty() && sameStreet(q, it.street) }) return l
         // il civico non c'è e nemmeno la via tra i risultati (es. negozi con lo stesso numero): si cerca la via senza numero
-        val q2 = q.split(Regex("[\\s,]+")).filter { it.uppercase() != want }.joinToString(" ")
-        u.setQueryParameter("q", q2.trim())
+        val q2 = q.split(Regex("[\\s,]+")).filter { it.uppercase() != want }.joinToString(" ").trim()
+        u.setQueryParameter("q", q2.replace(Regex("^(via|viale|v\\.le|corso|piazza|piazzale|largo|vicolo)\\s+", RegexOption.IGNORE_CASE), "")).setQueryParameter("limit", "20")
         val (code2, body2) = call(Request.Builder().url(u.build()))
         if (code2 != 200) return l
         val streets = parsePlaces(body2, q2).filter { it.street.isNotEmpty() && !Regex("\\b${Regex.escape(want)}\\b", RegexOption.IGNORE_CASE).containsMatchIn(it.street) }
             .filter { sameStreet(q, it.street) }.distinctBy { it.street + it.city }.map { it.copy(name = "${it.street}, $want", number = want) }
             .sortedBy { if (inTown(it, town)) 0 else 1 }
+            .let { st -> if (town.isEmpty() || st.any { inTown(it, town) }) st else
+                runCatching { nominatim(q2, near) }.getOrDefault(emptyList()).filter { it.street.isNotEmpty() && inTown(it, town) && sameStreet(q, it.street) }
+                    .distinctBy { it.street }.map { it.copy(name = "${it.street}, $want", number = want) } + st }
         return (streets + l.sortedBy { if (sameStreet(q, it.street.ifEmpty { it.name.substringBeforeLast(",") })) 0 else 1 }).distinctBy { it.name + it.detail }
     }
 
@@ -88,7 +91,7 @@ object Api {
             }
             // chi scrive un civico cerca l'indirizzo: prima quello, poi i locali che hanno lo stesso indirizzo
             val list = if (number && house.isNotEmpty() && s("name").isEmpty() && sameStreet(q, s("street")) && Regex("\\b${Regex.escape(house)}\\b", RegexOption.IGNORE_CASE).containsMatchIn(q)) address else out
-            list += Place(name, detail, at)
+            list += Place(name, detail, at, city = town)
         }
         // la via col civico da cercare serve solo se quell'indirizzo non c'è già tra i risultati
         val todo = streets.filter { st -> address.none { norm(it.name).startsWith(norm(st.street)) && it.detail.contains(st.city) } }.distinctBy { it.street + it.city }
@@ -103,7 +106,7 @@ object Api {
     /** La via trovata è quella scritta? Basta il suo nome principale (es. Garibaldi per Via Giuseppe Garibaldi). */
     fun sameStreet(q: String, street: String): Boolean {
         val w = words(street).filter { it !in generic && !Regex("^[ivxl]+$").matches(it) }
-        val qw = words(q).toSet()
+        val qw = words(q).toSet() - townWords(q).toSet()
         return w.isEmpty() || w.last() in qw // Via Giulio Cesare Ceccarelli non è Via Giulio Cesare
     }
     /** Le parole scritte dopo il civico: di solito la città (via roma 12 frascati). */
@@ -111,7 +114,7 @@ object Api {
         val t = q.split(Regex("[\\s,]+")); val i = t.indexOfLast { Regex("^\\d{1,4}(/?[a-zA-Z]{1,2}|/\\d{1,2})?$").matches(it) }
         return if (i < 0) emptyList() else words(t.drop(i + 1).joinToString(" ")).filter { it.length >= 3 && it !in generic }
     }
-    private fun inTown(p: Place, town: List<String>) = town.isNotEmpty() && words(p.city + " " + p.detail).let { w -> town.all { it in w } }
+    private fun inTown(p: Place, town: List<String>) = town.isNotEmpty() && norm2(p.city) == town.joinToString(" ") // Genzano di Roma non è Roma
 
     /** Ricerca di riserva (Nominatim, sempre dati OpenStreetMap), se Photon non risponde. */
     private suspend fun nominatim(q: String, near: P?): List<Place> {
