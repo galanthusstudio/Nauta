@@ -16,7 +16,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
-import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.location.LocationComponentActivationOptions
 import org.maplibre.android.location.LocationComponentOptions
 import org.maplibre.android.location.OnCameraTrackingChangedListener
@@ -34,7 +33,7 @@ import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
-import kotlin.math.abs
+import kotlin.math.*
 
 /** La mappa MapLibre: sfondo OpenFreeMap, percorso, destinazione e posizione. */
 @SuppressLint("MissingPermission")
@@ -53,6 +52,7 @@ class MapCtl(private val ctx: Context) {
     var onPickRoute: (Int) -> Unit = {}
 
     init {
+        last = this
         view.onCreate(Bundle())
         view.addOnDidBecomeIdleListener { idle = true }
         view.getMapAsync { m ->
@@ -107,7 +107,9 @@ class MapCtl(private val ctx: Context) {
     }
 
     private fun layers(s: Style, night: Boolean) {
-        val label = s.layers.firstOrNull { it is SymbolLayer }?.id
+        // sopra tutte le strade (ponti compresi), sotto le scritte
+        val roads = s.layers.indexOfLast { it is LineLayer && it.sourceLayer == "transportation" }
+        val label = s.layers.drop(roads + 1).firstOrNull { it is SymbolLayer }?.id
         fun add(l: Layer) { if (label != null) s.addLayerBelow(l, label) else s.addLayer(l) }
         fun width(k: Float) = lineWidth(interpolate(exponential(1.4f), zoom(), stop(8, 4f * k), stop(14, 7f * k), stop(18, 16f * k)))
         fun line(id: String, src: String, color: String, k: Float) = LineLayer(id, src).withProperties(lineColor(Color.parseColor(color)), width(k), lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND))
@@ -154,6 +156,7 @@ class MapCtl(private val ctx: Context) {
     }
 
     fun follow() {
+        map?.uiSettings?.isCompassEnabled = !Hub.navigating
         following = true; val c = loc() ?: return; render()
         if (Hub.here == null) { centered = false; return }
         if (Hub.navigating) {
@@ -180,17 +183,31 @@ class MapCtl(private val ctx: Context) {
         s.getSourceAs<GeoJsonSource>("dest")?.setGeoJson(FeatureCollection.fromFeatures(listOfNotNull(Hub.dest?.let { Feature.fromGeometry(Point.fromLngLat(it.at.lon, it.at.lat)) })))
     }
 
+    /** Per le prove: scritte e icone presenti sullo schermo, e punto visibile o no. */
+    fun report(): String { val m = map ?: return "niente mappa"; val s = style ?: return "niente stile"
+        val f = m.queryRenderedFeatures(android.graphics.RectF(0f, 0f, view.width.toFloat(), view.height.toFloat()), *s.layers.filterIsInstance<SymbolLayer>().map { it.id }.toTypedArray())
+        return "zoom ${m.cameraPosition.zoom} simboli ${f.size} nomi ${f.mapNotNull { runCatching { it.getStringProperty("name") }.getOrNull() }.distinct().take(8)}" }
+    fun shows(p: P): Boolean { val t = map!!.projection.toScreenLocation(LatLng(p.lat, p.lon)); return t.x in 0f..view.width.toFloat() && t.y in 0f..view.height.toFloat() }
+
     /** Inquadra percorso intero (o solo la destinazione finché si calcola). */
     fun overview(bottom: Int) {
         val m = map ?: return
         following = false; loc()?.cameraMode = CameraMode.NONE
         val rs = Hub.routes
         if (rs.isEmpty()) { Hub.dest?.let { m.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(LatLng(it.at.lat, it.at.lon)).zoom(14.0).tilt(0.0).bearing(0.0).padding(0.0, 0.0, 0.0, 0.0).build()), 500) }; return }
-        val b = LatLngBounds.Builder(); rs.forEach { r -> r.points.forEach { b.include(LatLng(it.lat, it.lon)) } }
-        runCatching { m.animateCamera(CameraUpdateFactory.newLatLngBounds(b.build(), 0.0, 0.0, px(40), px(110), px(40), bottom + px(30)), 700) }
+        // riquadro del percorso in coordinate di Mercatore (0..1), centrato nello spazio libero sopra il pannello
+        fun y(lat: Double) = (1 - ln(tan(Math.toRadians(lat)) + 1 / cos(Math.toRadians(lat))) / PI) / 2
+        val all = rs.flatMap { it.points }
+        val x0 = all.minOf { it.lon } / 360 + .5; val x1 = all.maxOf { it.lon } / 360 + .5; val y0 = y(all.maxOf { it.lat }); val y1 = y(all.minOf { it.lat })
+        val top = 70.0; val low = bottom / d + 34.0; val w = view.width / d - 80.0; val h = view.height / d - top - low
+        if (w < 50 || h < 50) return
+        val z = (ln(min(w / max(x1 - x0, 1e-7), h / max(y1 - y0, 1e-7)) / 512) / ln(2.0)).coerceIn(3.0, 16.5)
+        val cy = (y0 + y1) / 2 + (low - top) / 2 / (512 * 2.0.pow(z))
+        val lat = Math.toDegrees(atan(sinh(PI * (1 - 2 * cy))))
+        m.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(LatLng(lat, ((x0 + x1) / 2 - .5) * 360)).zoom(z).tilt(0.0).bearing(0.0).padding(0.0, 0.0, 0.0, 0.0).build()), 700)
     }
 
-    companion object { @Volatile var idle = false } // mappa ferma e disegnata: serve alle prove
+    companion object { var last: MapCtl? = null; @Volatile var idle = false } // mappa ferma e disegnata: serve alle prove
 }
 
 @Composable

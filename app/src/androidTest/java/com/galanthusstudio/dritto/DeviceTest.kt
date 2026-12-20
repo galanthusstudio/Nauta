@@ -24,7 +24,7 @@ class DeviceTest {
     private val ins = InstrumentationRegistry.getInstrumentation()
     private val garbatella = P(41.8600, 12.4870)
 
-    private fun shot(n: String, map: Boolean = true) { ui.waitForIdle(); if (map) { MapCtl.idle = false; var w = 0; Thread.sleep(2500); while (!MapCtl.idle && w++ < 40) Thread.sleep(500); Thread.sleep(1500) }; ins.uiAutomation.takeScreenshot()?.let { b -> File(ins.targetContext.getExternalFilesDir(null), "$n.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 90, it) } } }
+    private fun shot(n: String, map: Boolean = true) { ui.waitForIdle(); if (map) { MapCtl.idle = false; var w = 0; Thread.sleep(2500); while (!MapCtl.idle && w++ < 40) Thread.sleep(500); Thread.sleep(1500); ins.runOnMainSync { Log.i("DRITTO", "MAPPA $n ${MapCtl.last?.report()}") } } else Thread.sleep(2500); ins.uiAutomation.takeScreenshot()?.let { b -> File(ins.targetContext.getExternalFilesDir(null), "$n.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 90, it) } } }
     private fun fix(p: P, bearing: Double, speed: Double) = ins.runOnMainSync { Hub.onFix(Location(LocationManager.GPS_PROVIDER).apply { latitude = p.lat; longitude = p.lon; this.bearing = bearing.toFloat(); this.speed = speed.toFloat(); accuracy = 6f; time = System.currentTimeMillis(); elapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos() }) }
     private fun at(r: Route, d: Double): Pair<P, Double> {
         val i = r.cum.indexOfLast { it <= d }.coerceIn(0, r.points.size - 2); val a = r.points[i]; val b = r.points[i + 1]
@@ -42,6 +42,7 @@ class DeviceTest {
         ui.onAllNodesWithTag("luogo")[0].performClick()
         ui.waitUntil(40000) { Hub.routes.isNotEmpty() || Hub.error != null }
         assertNull(Hub.error); Thread.sleep(6000); shot("03-percorso")
+        ins.runOnMainSync { for (r in Hub.routes) { assertTrue("partenza fuori", MapCtl.last!!.shows(r.points.first())); assertTrue("arrivo fuori", MapCtl.last!!.shows(r.points.last())) } }
         val r = Hub.route!!
         Log.i("DRITTO", "PERCORSO ${r.meters} m ${r.seconds} s, ${Hub.routes.size} alternative; dest ${Hub.dest}")
         r.maneuvers.forEach { Log.i("DRITTO", "MANOVRA ${it.turn} ${it.exit} | ${it.text} | ${it.alert} | ${it.now} | ${it.after}") }

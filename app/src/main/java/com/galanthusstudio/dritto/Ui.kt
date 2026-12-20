@@ -65,7 +65,8 @@ fun Screen(granted: Int, query: String?, queryUsed: () -> Unit, askPermission: (
     var start by remember { mutableStateOf("") }
     var sheet by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(night) { ctl.theme(night) }
+    val act = LocalContext.current as? android.app.Activity
+    LaunchedEffect(night) { ctl.theme(night); act?.let { androidx.core.view.WindowCompat.getInsetsController(it.window, it.window.decorView).apply { isAppearanceLightStatusBars = !night; isAppearanceLightNavigationBars = !night } } }
     LaunchedEffect(granted) { if (granted > 0) ctl.permission() }
     LaunchedEffect(Unit) { ctl.onHold = { if (!Hub.navigating) Hub.goPoint(it) }; ctl.onPickRoute = { Hub.choose(it) } }
     LaunchedEffect(Hub.here) { Hub.here?.let { ctl.position(it, if (Hub.navigating) Hub.step else null) } }
@@ -230,8 +231,9 @@ private fun BoxScope.NavOverlay(ctl: MapCtl) {
         Row(Modifier.fillMaxWidth().shadow(8.dp, RoundedCornerShape(22.dp)).clip(RoundedCornerShape(22.dp)).background(c.surface).padding(start = 20.dp, end = 12.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             val left = s?.remainS ?: r.seconds
             Column(Modifier.weight(1f)) {
-                Text(Say.time(left), fontSize = 24.sp, fontWeight = FontWeight.Bold, color = c.onSurface)
-                Text("${Say.short(s?.remainM ?: r.length)} · arrivo ${SimpleDateFormat("HH:mm", Locale.ITALY).format(Date(System.currentTimeMillis() + (left * 1000).toLong()))}", color = c.onSurfaceVariant, fontSize = 16.sp)
+                if (s?.arrived == true) Text(Hub.dest?.name ?: "", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = c.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                else Text(Say.time(left), fontSize = 24.sp, fontWeight = FontWeight.Bold, color = c.onSurface)
+                if (s?.arrived != true) Text("${Say.short(s?.remainM ?: r.length)} · arrivo ${SimpleDateFormat("HH:mm", Locale.ITALY).format(Date(System.currentTimeMillis() + (left * 1000).toLong()))}", color = c.onSurfaceVariant, fontSize = 16.sp)
             }
             Button({ Hub.stop() }, Modifier.height(52.dp).testTag("termina"), shape = RoundedCornerShape(16.dp), colors = ButtonDefaults.buttonColors(Color(0xFFD13B40), Color.White)) { Text(if (s?.arrived == true) "Fine" else "Termina", fontSize = 16.sp) }
         }
