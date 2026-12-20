@@ -15,6 +15,18 @@ import androidx.compose.runtime.*
 class MainActivity : ComponentActivity() {
     private var granted by mutableIntStateOf(0)
     private var query by mutableStateOf<String?>(null)
+    private var pip by mutableStateOf(false)
+    private val canPip by lazy { packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE) }
+
+    private fun pipParams() = android.app.PictureInPictureParams.Builder().setAspectRatio(android.util.Rational(3, 4)).apply {
+        // da Android 12 la finestrella si apre da sola uscendo dall'app (home, app recenti)
+        if (Build.VERSION.SDK_INT >= 31) { setAutoEnterEnabled(Hub.navigating); setSeamlessResizeEnabled(false) }
+    }.build()
+    private fun updatePip() { if (canPip) runCatching { setPictureInPictureParams(pipParams()) } }
+    fun toPip() { if (canPip && Hub.navigating) runCatching { enterPictureInPictureMode(pipParams()) }.onFailure { moveTaskToBack(true) } else moveTaskToBack(true) }
+
+    override fun onUserLeaveHint() { super.onUserLeaveHint(); if (Hub.navigating && Build.VERSION.SDK_INT < 31) toPip() }
+    override fun onPictureInPictureModeChanged(inPip: Boolean, cfg: android.content.res.Configuration) { super.onPictureInPictureModeChanged(inPip, cfg); pip = inPip }
     private val ask = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { Hub.gps(true); granted++; if (Hub.dest != null && Hub.route == null) Hub.plan() }
 
     override fun onCreate(b: Bundle?) {
@@ -22,8 +34,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(SystemBarStyle.auto(0, 0), SystemBarStyle.auto(0, 0))
         if (b == null) { permissions(); open(intent) }
         setContent {
-            LaunchedEffect(Hub.navigating) { if (Hub.navigating) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
-            Screen(granted, query, { query = null }, ::permissions)
+            LaunchedEffect(Hub.navigating) { updatePip(); if (Hub.navigating) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+            Screen(granted, query, { query = null }, ::permissions, pip, ::toPip)
         }
     }
 

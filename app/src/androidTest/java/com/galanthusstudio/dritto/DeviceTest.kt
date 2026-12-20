@@ -87,4 +87,27 @@ class DeviceTest {
         val a = Api.route(P(41.9, 12.5), P(45.46, 9.19), Mode.CAR, Avoid(tolls = true), null).first()
         Log.i("DRITTO", "SENZA PEDAGGI ${a.meters} ${a.toll}"); assertFalse(a.toll)
     }
+
+    @Test fun t5_civici() = runBlocking {
+        for (q in listOf("via tuscolana 500 roma", "via appia nuova 100 roma", "via casilina 300 roma", "via ostiense 160 roma", "via nomentana 200", "via roma 12 frascati", "corso vittorio emanuele 30 napoli", "via garibaldi 5 torino")) {
+            val l = Api.search(q, garbatella)
+            Log.i("DRITTO", "CIVICO $q -> " + l.take(3).joinToString(" | ") { "${it.name} [${it.detail}] n=${it.number}" })
+            assertTrue("nessun risultato per $q", l.isNotEmpty())
+            val first = l.first(); assertTrue("manca il civico in ${first.name}", first.name.contains(Api.civic(q)!!))
+            if (first.number.isNotEmpty()) {
+                val r = Api.locateNumber(first)
+                Log.i("DRITTO", "CIVICO   trovato: ${r.name} [${r.detail}] esatto=${r.exact} a ${Geo.dist(r.at, first.at).toInt()} m dalla via")
+                assertTrue(Geo.dist(r.at, first.at) < 8000); assertEquals("", r.number)
+            }
+            Thread.sleep(1200)
+        }
+    }
+
+    @Test fun t6_voci() {
+        var n = -1
+        NavService.voices(ins.targetContext) { n = it.size; it.forEach { v -> Log.i("DRITTO", "VOCE-TTS ${v.name} q=${v.quality} rete=${v.isNetworkConnectionRequired}") } }
+        var w = 0; while (n < 0 && w++ < 40) Thread.sleep(250)
+        Log.i("DRITTO", "VOCI ITALIANE $n")
+        ui.onNodeWithText("Impostazioni").performClick(); ui.onNodeWithText("Voce del telefono").performScrollTo(); shot("12-voci", false)
+    }
 }

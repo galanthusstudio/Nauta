@@ -76,6 +76,17 @@ class GuideTest {
         assertEquals(listOf("Via del Corso, 18", "Museo"), l.map { it.name })
     }
 
+    @Test fun civici() {
+        assertEquals("12", Api.civic("via roma 12")); assertEquals("12A", Api.civic("via roma, 12a roma")); assertEquals("5/B", Api.civic("via po 5/b"))
+        assertNull(Api.civic("via roma")); assertEquals("4", Api.civic("via 4 novembre")) // il controllo sul nome della via si fa dopo
+        val st = """{"geometry":{"coordinates":[12.5,41.88]},"properties":{"osm_key":"highway","name":"Via Tuscolana","city":"Roma","countrycode":"IT"}}"""
+        val nov = """{"geometry":{"coordinates":[12.5,41.88]},"properties":{"osm_key":"highway","name":"Via 4 Novembre","city":"Roma","countrycode":"IT"}}"""
+        val a = Api.parsePlaces("""{"features":[$st]}""", "via tuscolana 500 roma").first()
+        assertEquals("Via Tuscolana, 500", a.name); assertEquals("500", a.number); assertEquals("Roma", a.city)
+        val b = Api.parsePlaces("""{"features":[$nov]}""", "via 4 novembre roma").first()
+        assertEquals("Via 4 Novembre", b.name); assertEquals("", b.number); assertEquals("Via 4 Novembre", b.street)
+    }
+
     @Test fun frasi() {
         assertEquals("Svolta a destra, poi svolta a sinistra su Via Roma.", Api.tidy("Svolta a destra. poi Svolta a sinistra su Via Roma."))
         assertEquals("Entra nella rotonda e prendi la seconda uscita per Via Roma.", Api.tidy("Entra nella rotonda e prendi la 2a uscita per Via Roma."))

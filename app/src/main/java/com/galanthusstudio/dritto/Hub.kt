@@ -43,6 +43,7 @@ object Hub {
 
     // ---- impostazioni e luoghi
     var voice by mutableStateOf(true); private set
+    var voiceName by mutableStateOf<String?>(null); private set
     var theme by mutableStateOf(Theme.AUTO); private set
     var avoid by mutableStateOf(Avoid()); private set
     var home by mutableStateOf<Place?>(null); private set
@@ -51,7 +52,7 @@ object Hub {
     val recent = mutableStateListOf<Place>()
 
     private fun load() {
-        voice = prefs.getBoolean("voice", true); theme = Theme.entries[prefs.getInt("theme", 0)]; mode = Mode.entries[prefs.getInt("mode", 0)]
+        voice = prefs.getBoolean("voice", true); voiceName = prefs.getString("vn", null); theme = Theme.entries[prefs.getInt("theme", 0)]; mode = Mode.entries[prefs.getInt("mode", 0)]
         avoid = Avoid(prefs.getBoolean("a1", false), prefs.getBoolean("a2", false), prefs.getBoolean("a3", false))
         fun one(k: String) = prefs.getString(k, null)?.let { Place.of(JSONObject(it)) }
         fun many(k: String) = JSONArray(prefs.getString(k, "[]")).let { a -> (0 until a.length()).map { Place.of(a.getJSONObject(it)) } }
@@ -59,12 +60,13 @@ object Hub {
     }
     private fun store() {
         fun arr(l: List<Place>) = JSONArray().apply { l.forEach { put(it.json()) } }.toString()
-        prefs.edit().putBoolean("voice", voice).putInt("theme", theme.ordinal).putInt("mode", mode.ordinal)
+        prefs.edit().putBoolean("voice", voice).putString("vn", voiceName).putInt("theme", theme.ordinal).putInt("mode", mode.ordinal)
             .putBoolean("a1", avoid.tolls).putBoolean("a2", avoid.highways).putBoolean("a3", avoid.ferries)
             .putString("home", home?.json()?.toString()).putString("work", work?.json()?.toString())
             .putString("saved", arr(saved)).putString("recent", arr(recent)).apply()
     }
     fun changeVoice(v: Boolean) { voice = v; if (!v) NavService.hush(); store() }
+    fun changeVoiceName(n: String?) { voiceName = n; store(); NavService.preview(ctx) }
     fun changeTheme(t: Theme) { theme = t; store() }
     fun changeAvoid(a: Avoid) { avoid = a; store(); if (dest != null && !navigating) plan() }
     fun changeHome(p: Place?) { home = p?.copy(); store() }
@@ -126,6 +128,14 @@ object Hub {
     val route get() = routes.getOrNull(chosen)
 
     fun go(p: Place) {
+        if (p.number.isNotEmpty()) { // prima si trova il civico, poi si calcola il percorso
+            job?.cancel(); dest = p; routes = emptyList(); error = null; busy = true
+            job = scope.launch {
+                val r = try { Api.locateNumber(p) } catch (e: CancellationException) { throw e } catch (e: Exception) { p.copy(number = "", exact = false) }
+                go(r)
+            }
+            return
+        }
         dest = p; recent.removeAll { it.at == p.at || (it.name == p.name && it.detail == p.detail) }; recent.add(0, p)
         while (recent.size > 20) recent.removeAt(recent.size - 1)
         store(); plan()

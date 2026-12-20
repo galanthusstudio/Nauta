@@ -45,17 +45,17 @@ class NavService : Service() {
         private var running: NavService? = null
         private var tts: TextToSpeech? = null
         private var ready = false
-        private val queue = ArrayList<String>()
         val spoken = ArrayList<String>() // per le prove
         private val attrs = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
         private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK).setAudioAttributes(attrs).build()
 
         fun refresh() { running?.let { s -> runCatching { s.getSystemService(NotificationManager::class.java).notify(1, s.note()) } } }
 
-        fun say(c: Context, text: String) {
-            if (text.isBlank()) return
-            spoken += text; if (spoken.size > 200) spoken.removeAt(0)
-            if (!Hub.voice) return
+        private val waiting = ArrayList<() -> Unit>()
+        /** Accende la sintesi vocale (una volta sola) e poi esegue [then]. */
+        private fun ready(c: Context, then: () -> Unit) {
+            if (ready) { then(); return }
+            if (waiting.size > 3) waiting.removeAt(0); waiting += then
             if (tts == null) tts = TextToSpeech(c.applicationContext) { ok ->
                 if (ok == TextToSpeech.SUCCESS) {
                     val am = c.applicationContext.getSystemService(AudioManager::class.java)
@@ -65,12 +65,32 @@ class NavService : Service() {
                         override fun onDone(id: String?) { am.abandonAudioFocusRequest(focus) }
                         @Deprecated("") override fun onError(id: String?) { am.abandonAudioFocusRequest(focus) }
                     })
-                    ready = true; queue.forEach(::speak); queue.clear()
-                } else tts = null
+                    ready = true; applyVoice(); waiting.forEach { it() }; waiting.clear()
+                } else { tts = null; waiting.clear() }
             }
-            if (ready) speak(text) else { if (queue.size > 2) queue.removeAt(0); queue += text }
         }
+
+        private fun applyVoice() {
+            val v = Hub.voiceName?.let { n -> runCatching { tts?.voices }.getOrNull()?.firstOrNull { it.name == n } }
+            if (v != null) tts?.voice = v else tts?.language = Locale.ITALIAN
+        }
+
+        fun say(c: Context, text: String) {
+            if (text.isBlank()) return
+            spoken += text; if (spoken.size > 200) spoken.removeAt(0)
+            if (!Hub.voice) return
+            ready(c) { speak(text) }
+        }
+
+        /** Le voci italiane installate sul telefono. */
+        fun voices(c: Context, got: (List<android.speech.tts.Voice>) -> Unit) = ready(c) {
+            got(runCatching { tts?.voices }.getOrNull().orEmpty().filter { it.locale.language == "it" && !it.features.orEmpty().contains("notInstalled") }
+                .sortedWith(compareBy({ it.isNetworkConnectionRequired }, { it.name })))
+        }
+
+        /** Fa sentire la voce scelta. */
+        fun preview(c: Context) = ready(c) { applyVoice(); tts?.stop(); tts?.speak("Tra 300 metri, svolta a destra in Via Ostiense. Poi, alla rotonda, prendi la seconda uscita.", TextToSpeech.QUEUE_FLUSH, null, "prova") }
         private fun speak(t: String) { tts?.speak(t, TextToSpeech.QUEUE_ADD, null, t.hashCode().toString()) }
-        fun hush() { queue.clear(); tts?.stop() }
+        fun hush() { waiting.clear(); tts?.stop() }
     }
 }

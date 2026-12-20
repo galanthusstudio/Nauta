@@ -56,7 +56,7 @@ private val Night = darkColorScheme(primary = Color(0xFF7CA9FF), onPrimary = Col
 private enum class Slot { HOME, WORK }
 
 @Composable
-fun Screen(granted: Int, query: String?, queryUsed: () -> Unit, askPermission: () -> Unit) {
+fun Screen(granted: Int, query: String?, queryUsed: () -> Unit, askPermission: () -> Unit, pip: Boolean, toPip: () -> Unit) {
     val night = when (Hub.theme) { Theme.AUTO -> isSystemInDarkTheme(); Theme.DAY -> false; Theme.NIGHT -> true }
     val ctl = rememberMap()
     var tab by remember { mutableIntStateOf(0) }
@@ -74,6 +74,7 @@ fun Screen(granted: Int, query: String?, queryUsed: () -> Unit, askPermission: (
     LaunchedEffect(Hub.routes, Hub.dest, sheet) { if (Hub.dest != null && !Hub.navigating) ctl.overview(sheet) }
     var was by remember { mutableStateOf(Hub.navigating) }
     LaunchedEffect(Hub.navigating) { if (Hub.navigating) { tab = 0; searching = false; ctl.follow() } else if (was) ctl.calm(); was = Hub.navigating }
+    LaunchedEffect(pip) { if (Hub.navigating && ctl.following) { delay(400); ctl.follow() } } // la finestra cambia misura: si rimette la freccia al posto giusto
     LaunchedEffect(query) { if (query != null && !Hub.navigating) { start = query; slot = null; tab = 0; searching = true; queryUsed() } }
 
     MaterialTheme(if (night) Night else Day) {
@@ -83,6 +84,7 @@ fun Screen(granted: Int, query: String?, queryUsed: () -> Unit, askPermission: (
                 Box(Modifier.weight(1f)) {
                     MapPane(ctl, Modifier.fillMaxSize())
                     when {
+                        pip -> Mini()
                         Hub.navigating -> NavOverlay(ctl)
                         Hub.dest != null -> Preview({ sheet = it }, askPermission)
                         else -> Idle(ctl, { start = ""; slot = null; searching = true }, askPermission)
@@ -94,7 +96,7 @@ fun Screen(granted: Int, query: String?, queryUsed: () -> Unit, askPermission: (
                         when (slot) { Slot.HOME -> Hub.changeHome(p); Slot.WORK -> Hub.changeWork(p); null -> { tab = 0; Hub.go(p) } }
                     }
                 }
-                if (!Hub.navigating && !searching && (Hub.dest == null || tab != 0)) NavigationBar(containerColor = c.surfaceContainer) {
+                if (!pip && !Hub.navigating && !searching && (Hub.dest == null || tab != 0)) NavigationBar(containerColor = c.surfaceContainer) {
                     @Composable fun RowScope.item(i: Int, label: String, icon: @Composable () -> Unit) = NavigationBarItem(tab == i, { tab = i }, icon, label = { Text(label) })
                     item(0, "Mappa") { Icon(painterResource(R.drawable.ic_map), null) }
                     item(1, "Luoghi") { Icon(Icons.Filled.Star, null) }
@@ -102,6 +104,7 @@ fun Screen(granted: Int, query: String?, queryUsed: () -> Unit, askPermission: (
                 }
             }
         }
+        BackHandler(Hub.navigating && !pip) { toPip() } // indietro durante la guida: il navigatore resta in piccolo
         BackHandler(searching || tab != 0 || (Hub.dest != null && !Hub.navigating)) { if (searching) searching = false else if (tab != 0) tab = 0 else { Hub.cancel(); ctl.follow() } }
     }
 }
@@ -168,13 +171,14 @@ private fun BoxScope.Preview(height: (Int) -> Unit, askPermission: () -> Unit) {
             IconButton({ Hub.toggleSaved(d) }) { Icon(Icons.Filled.Star, "Salva tra i luoghi", tint = if (Hub.isSaved(d)) Color(0xFFF5A524) else c.onSurfaceVariant.copy(alpha = .45f)) }
             IconButton({ Hub.cancel() }) { Icon(Icons.Filled.Close, "Chiudi", tint = c.onSurfaceVariant) }
         }
-        if (!d.exact) Text("Il numero civico non è sulla mappa: ti porto sulla via.", Modifier.padding(top = 6.dp), color = c.error, fontSize = 14.sp)
+        if (!d.exact && d.number.isEmpty()) Text(if (d.street.isNotEmpty()) "Questo civico non è sulla mappa: ti porto sulla via." else "Il numero civico non è sulla mappa: ti porto sulla via.", Modifier.padding(top = 6.dp), color = c.error, fontSize = 14.sp)
+        if (d.street.isNotEmpty() && d.number.isEmpty()) Civic(d)
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = 14.dp)) {
             Mode.entries.forEachIndexed { i, m -> SegmentedButton(Hub.mode == m, { if (Hub.mode != m) Hub.changeMode(m) }, SegmentedButtonDefaults.itemShape(i, 3), icon = {}) { Text(m.label) } }
         }
         Box(Modifier.fillMaxWidth().heightIn(min = 84.dp).padding(top = 12.dp), Alignment.CenterStart) {
             when {
-                Hub.busy -> Row(verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 3.dp); Spacer(Modifier.width(14.dp)); Text("Cerco la strada migliore…", color = c.onSurfaceVariant) }
+                Hub.busy -> Row(verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 3.dp); Spacer(Modifier.width(14.dp)); Text(if (d.number.isNotEmpty()) "Cerco il civico ${d.number}…" else "Cerco la strada migliore…", color = c.onSurfaceVariant) }
                 Hub.error != null -> Row(verticalAlignment = Alignment.CenterVertically) { Text(Hub.error!!, Modifier.weight(1f), color = c.error); TextButton({ if (!Hub.allowed()) askPermission(); Hub.plan() }) { Text("Riprova") } }
                 else -> LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     itemsIndexed(Hub.routes) { i, r ->
@@ -191,7 +195,38 @@ private fun BoxScope.Preview(height: (Int) -> Unit, askPermission: () -> Unit) {
     }
 }
 
+/** Per aggiungere o cambiare il civico quando la destinazione è una via. */
+@Composable
+private fun Civic(d: Place) {
+    val c = MaterialTheme.colorScheme
+    var x by remember(d) { mutableStateOf("") }
+    fun go() { val n = Api.civic(x.trim()) ?: return; Hub.go(d.copy(name = "${d.street}, $n", number = n)) }
+    Row(Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.surfaceVariant).padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f).padding(vertical = 14.dp)) {
+            if (x.isEmpty()) Text(if (d.exact) "Aggiungi il numero civico" else "Prova un altro civico", color = c.onSurfaceVariant)
+            BasicTextField(x, { x = it.take(8) }, Modifier.fillMaxWidth().testTag("civico"), singleLine = true, textStyle = LocalTextStyle.current.copy(color = c.onSurface, fontSize = 17.sp), cursorBrush = SolidColor(c.primary),
+                keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number, imeAction = ImeAction.Go), keyboardActions = KeyboardActions(onGo = { go() }))
+        }
+        TextButton(::go, enabled = Api.civic(x.trim()) != null) { Text("Vai") }
+    }
+}
+
 // ---------------------------------------------------------------- guida
+
+/** Il navigatore in piccolo, quando si passa ad altre app. */
+@Composable
+private fun BoxScope.Mini() {
+    val r = Hub.route ?: return; val s = Hub.step
+    val i = s?.next ?: minOf(1, r.maneuvers.size - 1); val m = r.maneuvers[i]
+    Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().background(Banner).padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        TurnIcon(if (s?.arrived == true) Turn.ARRIVE else m.turn, m.exit, Modifier.size(30.dp)); Spacer(Modifier.width(6.dp))
+        Column {
+            Text(if (s?.arrived == true) "Arrivato" else Say.short(s?.toNext ?: r.cum[m.begin]), color = Color.White, fontSize = 17.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold)
+            Text(m.text.trimEnd('.').substringAfterLast(" su ").substringAfterLast(" in "), color = Color.White.copy(alpha = .85f), fontSize = 11.sp, lineHeight = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+    if (s != null && !s.arrived) Text(Say.time(s.remainS), Modifier.align(Alignment.BottomStart).padding(4.dp).clip(RoundedCornerShape(8.dp)).background(Color.White).padding(horizontal = 6.dp, vertical = 2.dp), color = Color(0xFF131A26), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+}
 
 @Composable
 private fun BoxScope.NavOverlay(ctl: MapCtl) {
@@ -366,6 +401,7 @@ private fun Options() = Surface(Modifier.fillMaxSize(), color = MaterialTheme.co
         @Composable fun sw(t: String, v: Boolean, set: (Boolean) -> Unit) = Row(Modifier.fillMaxWidth().clickable { set(!v) }.padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) { Text(t, Modifier.weight(1f), color = c.onSurface, fontSize = 17.sp); Switch(v, set) }
         Section("Guida")
         sw("Indicazioni vocali", Hub.voice) { Hub.changeVoice(it) }
+        Voices()
         Section("Percorso in auto")
         sw("Evita i pedaggi", Hub.avoid.tolls) { Hub.changeAvoid(Hub.avoid.copy(tolls = it)) }
         sw("Evita le autostrade", Hub.avoid.highways) { Hub.changeAvoid(Hub.avoid.copy(highways = it)) }
@@ -376,4 +412,26 @@ private fun Options() = Surface(Modifier.fillMaxSize(), color = MaterialTheme.co
         Text("Dritto ${BuildConfig.VERSION_NAME}\n\nMappe: OpenFreeMap © OpenMapTiles, dati © OpenStreetMap contributors. Percorsi: Valhalla e OSRM, server FOSSGIS. Ricerca: Photon di komoot. Motore della mappa: MapLibre.\n\nNessun account e nessuna pubblicità. Per calcolare il percorso, partenza e destinazione vengono inviate al server dei percorsi; i luoghi salvati restano nel telefono.",
             Modifier.padding(horizontal = 20.dp, vertical = 6.dp), color = c.onSurfaceVariant, lineHeight = 21.sp)
     }
+}
+
+/** Le voci italiane del telefono: tocca per sentirla e sceglierla. */
+@Composable
+private fun Voices() {
+    val c = MaterialTheme.colorScheme; val ctx = LocalContext.current
+    var list by remember { mutableStateOf<List<android.speech.tts.Voice>?>(null) }
+    LaunchedEffect(Unit) { NavService.voices(ctx) { list = it } }
+    @Composable fun row(t: String, sub: String, on: Boolean, go: () -> Unit) = Row(Modifier.fillMaxWidth().clickable(onClick = go).testTag("voce").padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        RadioButton(on, go); Spacer(Modifier.width(8.dp))
+        Column(Modifier.weight(1f)) { Text(t, color = c.onSurface, fontSize = 17.sp); Text(sub, color = c.onSurfaceVariant, fontSize = 13.sp) }
+        Icon(painterResource(R.drawable.ic_volume), "Ascolta", tint = c.primary)
+    }
+    Text("Tocca una voce per ascoltarla e sceglierla.", Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp), color = c.onSurfaceVariant, fontSize = 14.sp)
+    row("Voce del telefono", "Quella impostata in Android", Hub.voiceName == null) { Hub.changeVoiceName(null) }
+    list?.forEachIndexed { i, v ->
+        val q = when { v.quality >= android.speech.tts.Voice.QUALITY_VERY_HIGH -> "qualità molto alta"; v.quality >= android.speech.tts.Voice.QUALITY_HIGH -> "qualità alta"; else -> "qualità normale" }
+        row("Voce ${i + 1}", "$q · " + if (v.isNetworkConnectionRequired) "serve internet" else "funziona senza internet", Hub.voiceName == v.name) { Hub.changeVoiceName(v.name) }
+    }
+    TextButton({ runCatching { ctx.startActivity(Intent("com.android.settings.TTS_SETTINGS").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        .onFailure { runCatching { ctx.startActivity(Intent(android.speech.tts.TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } } },
+        Modifier.padding(horizontal = 8.dp)) { Text("Scarica altre voci dalle impostazioni di Android") }
 }
