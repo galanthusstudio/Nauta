@@ -49,14 +49,20 @@ object Api {
         if (exact.isNotEmpty() || l.any { it.number.isNotEmpty() && sameStreet(q, it.street) }) return l
         // il civico non c'è e nemmeno la via tra i risultati (es. negozi con lo stesso numero): si cerca la via senza numero
         val q2 = q.split(Regex("[\\s,]+")).filter { it.uppercase() != want }.joinToString(" ").trim()
-        u.setQueryParameter("q", q2.replace(Regex("^(via|viale|v\\.le|corso|piazza|piazzale|largo|vicolo)\\s+", RegexOption.IGNORE_CASE), "")).setQueryParameter("limit", "20")
-        val (code2, body2) = call(Request.Builder().url(u.build()))
-        if (code2 != 200) return l
-        val streets = parsePlaces(body2, q2).filter { it.street.isNotEmpty() && !Regex("\\b${Regex.escape(want)}\\b", RegexOption.IGNORE_CASE).containsMatchIn(it.street) }
+        // prima la via così com'è scritta, poi senza "via" davanti (a Roma è Viale Giulio Cesare)
+        val found = ArrayList<Place>()
+        for (qq in listOf(q2, q2.replace(Regex("^(via|viale|v\\.le|corso|piazza|piazzale|largo|vicolo)\\s+", RegexOption.IGNORE_CASE), "")).distinct()) {
+            u.setQueryParameter("q", qq).setQueryParameter("limit", "20")
+            val (code2, body2) = runCatching { call(Request.Builder().url(u.build())) }.getOrDefault(0 to "")
+            if (code2 == 200) found += parsePlaces(body2, qq)
+            log("ricerca via '$qq': $code2, ${found.count { it.street.isNotEmpty() }} vie")
+            if (found.any { it.street.isNotEmpty() && sameStreet(q, it.street) && (town.isEmpty() || inTown(it, town)) }) break
+        }
+        val streets = found.filter { it.street.isNotEmpty() && !Regex("\\b${Regex.escape(want)}\\b", RegexOption.IGNORE_CASE).containsMatchIn(it.street) }
             .filter { sameStreet(q, it.street) }.distinctBy { it.street + it.city }.map { it.copy(name = "${it.street}, $want", number = want) }
             .sortedBy { if (inTown(it, town)) 0 else 1 }
             .let { st -> if (town.isEmpty() || st.any { inTown(it, town) }) st else
-                runCatching { nominatim(q2, near) }.getOrDefault(emptyList()).filter { it.street.isNotEmpty() && inTown(it, town) && sameStreet(q, it.street) }
+                runCatching { nominatim(q2, near) }.onFailure { log("nominatim: $it") }.getOrDefault(emptyList()).filter { it.street.isNotEmpty() && inTown(it, town) && sameStreet(q, it.street) }
                     .distinctBy { it.street }.map { it.copy(name = "${it.street}, $want", number = want) } + st }
         return (streets + l.sortedBy { if (sameStreet(q, it.street.ifEmpty { it.name.substringBeforeLast(",") })) 0 else 1 }).distinctBy { it.name + it.detail }
     }
@@ -151,6 +157,7 @@ object Api {
         .replace(Regex("^v\\.?le\\b"), "viale").replace(Regex("^p\\.?za\\b"), "piazza").replace(Regex("[^a-z0-9]"), "")
 
     private var lastNominatim = 0L
+    private fun log(m: String) { runCatching { android.util.Log.i("DRITTO", "API $m") } }
 
     /**
      * Trova il civico chiesto su una via. Prima il punto esatto (Photon, poi Nominatim che conosce anche le numerazioni a intervalli);
@@ -164,7 +171,7 @@ object Api {
             val u = "https://photon.komoot.io/api".toHttpUrl().newBuilder().addQueryParameter("q", "${p.street} $k ${p.city}").addQueryParameter("limit", "15")
                 .addQueryParameter("lat", p.at.lat.toString()).addQueryParameter("lon", p.at.lon.toString()).build()
             val (code, body) = call(Request.Builder().url(u))
-            if (code != 200) return@runCatching null
+            if (code != 200) { log("civico $k: photon $code"); return@runCatching null }
             val fs = JSONObject(body).getJSONArray("features"); var exact: P? = null
             for (i in 0 until fs.length()) {
                 val f = fs.getJSONObject(i); val pr = f.getJSONObject("properties"); val c = f.getJSONObject("geometry").getJSONArray("coordinates")
@@ -174,8 +181,9 @@ object Api {
                 if (h == n.replace(" ", "")) exact = pt
                 if (hn !in found) found[hn] = pt
             }
+            log("civico $k: ${fs.length()} risultati, numeri sulla via ${found.keys}")
             exact
-        }.getOrNull()
+        }.onFailure { log("civico $k: $it") }.getOrNull()
         photon(n)?.let { return Place(name, listOf("Civico trovato", where).filter { it.isNotEmpty() }.joinToString(" · "), it, true, p.street, p.city) }
         runCatching {
             val wait = lastNominatim + 1100 - System.currentTimeMillis(); if (wait > 0) delay(wait); lastNominatim = System.currentTimeMillis()
