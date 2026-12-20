@@ -45,8 +45,8 @@ object Api {
             runCatching { call(Request.Builder().url(u.build())) }.getOrNull()?.takeIf { it.first == 200 }?.let { l = parsePlaces(it.second, q) }
         }
         val want = civic(q) ?: return l
-        val exact = l.filter { it.number.isEmpty() && it.name.endsWith(", $want", true) }
-        if (exact.isNotEmpty() || l.any { it.number.isNotEmpty() }) return l
+        val exact = l.filter { it.number.isEmpty() && it.name.endsWith(", $want", true) && sameStreet(q, it.name.substringBeforeLast(",")) }
+        if (exact.isNotEmpty() || l.any { it.number.isNotEmpty() && sameStreet(q, it.street) }) return l
         // il civico non c'è e nemmeno la via tra i risultati (es. negozi con lo stesso numero): si cerca la via senza numero
         val q2 = q.split(Regex("[\\s,]+")).filter { it.uppercase() != want }.joinToString(" ")
         u.setQueryParameter("q", q2.trim())
