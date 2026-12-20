@@ -97,10 +97,13 @@ class DeviceTest {
             if (first.number.isNotEmpty()) {
                 val r = Api.locateNumber(first)
                 Log.i("DRITTO", "CIVICO   trovato: ${r.name} [${r.detail}] esatto=${r.exact} a ${Geo.dist(r.at, first.at).toInt()} m dalla via")
-                assertTrue(Geo.dist(r.at, first.at) < 8000); assertEquals("", r.number)
+                assertTrue(Geo.dist(r.at, first.at) < 25000); assertEquals("", r.number)
             }
-            Thread.sleep(1200)
+            Thread.sleep(2500)
         }
+        // ricerca di riserva
+        val n = Api.parseNominatim("""[{"lat":"41.9","lon":"12.5","category":"highway","name":"Via Tuscolana","address":{"road":"Via Tuscolana","city":"Roma","postcode":"00181"}}]""", "via tuscolana 500")
+        assertEquals("Via Tuscolana, 500", n.first().name); assertEquals("500", n.first().number)
     }
 
     @Test fun t6_voci() {

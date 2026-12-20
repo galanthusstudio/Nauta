@@ -36,8 +36,8 @@ object Api {
         val u = "https://photon.komoot.io/api".toHttpUrl().newBuilder().addQueryParameter("q", q).addQueryParameter("limit", "12")
         // posizione arrotondata (~1 km): basta per dare la precedenza ai posti vicini
         near?.let { u.addQueryParameter("lat", "%.2f".format(java.util.Locale.US, it.lat)).addQueryParameter("lon", "%.2f".format(java.util.Locale.US, it.lon)) }
-        val (code, body) = call(Request.Builder().url(u.build()))
-        if (code != 200) throw java.io.IOException("ricerca $code")
+        val (code, body) = try { call(Request.Builder().url(u.build())) } catch (e: java.io.IOException) { 0 to "" }
+        if (code != 200) return nominatim(q, near) // servizio di riserva
         val l = parsePlaces(body, q)
         val want = civic(q) ?: return l
         val exact = l.filter { it.number.isEmpty() && it.name.endsWith(", $want", true) }
@@ -89,6 +89,34 @@ object Api {
         return (address + todo + out).distinctBy { it.name + it.detail }
     }
 
+    /** Ricerca di riserva (Nominatim, sempre dati OpenStreetMap), se Photon non risponde. */
+    private suspend fun nominatim(q: String, near: P?): List<Place> {
+        val wait = lastNominatim + 1100 - System.currentTimeMillis(); if (wait > 0) delay(wait); lastNominatim = System.currentTimeMillis()
+        val u = "https://nominatim.openstreetmap.org/search".toHttpUrl().newBuilder().addQueryParameter("q", q).addQueryParameter("format", "jsonv2")
+            .addQueryParameter("addressdetails", "1").addQueryParameter("limit", "10").addQueryParameter("accept-language", "it")
+        near?.let { u.addQueryParameter("viewbox", "${it.lon - 1},${it.lat + 1},${it.lon + 1},${it.lat - 1}") }
+        val (code, body) = call(Request.Builder().url(u.build()))
+        if (code != 200) throw java.io.IOException("ricerca $code")
+        return parseNominatim(body, q)
+    }
+
+    fun parseNominatim(body: String, q: String): List<Place> {
+        val a = JSONArray(body); val out = ArrayList<Place>(); val want = civic(q)
+        for (i in 0 until a.length()) {
+            val r = a.getJSONObject(i); val ad = r.optJSONObject("address") ?: JSONObject(); fun s(k: String) = ad.optString(k, "")
+            val road = s("road"); val house = s("house_number"); val town = s("city").ifEmpty { s("town") }.ifEmpty { s("village") }.ifEmpty { s("municipality") }
+            val at = P(r.getString("lat").toDouble(), r.getString("lon").toDouble())
+            val own = r.optString("name")
+            val name = when { own.isNotEmpty() && own != road -> own; road.isNotEmpty() && house.isNotEmpty() -> "$road, $house"; road.isNotEmpty() -> road; else -> r.optString("display_name").substringBefore(",") }
+            val detail = listOf(if (name.startsWith(road)) "" else listOf(road, house).filter { it.isNotEmpty() }.joinToString(", "), s("suburb").ifEmpty { s("quarter") }, listOf(s("postcode"), town).filter { it.isNotEmpty() }.joinToString(" "))
+                .filter { it.isNotEmpty() }.distinct().joinToString(" · ")
+            val isRoad = r.optString("category") == "highway"
+            out += if (isRoad && want != null && !Regex("\\b${Regex.escape(want)}\\b", RegexOption.IGNORE_CASE).containsMatchIn(road)) Place("$road, $want", detail, at, true, road, town, want)
+                else Place(name, detail, at, true, if (isRoad) road else "", town)
+        }
+        return out.distinctBy { it.name + it.detail }
+    }
+
     /** Il civico scritto nella ricerca: l'ultimo numero (anche 12A, 12/B), se c'è. */
     fun civic(q: String): String? = q.split(Regex("[\\s,]+")).lastOrNull { Regex("^\\d{1,4}(/?[a-zA-Z]{1,2}|/\\d{1,2})?$").matches(it) }?.uppercase()
 
@@ -114,7 +142,7 @@ object Api {
             for (i in 0 until fs.length()) {
                 val f = fs.getJSONObject(i); val pr = f.getJSONObject("properties"); val c = f.getJSONObject("geometry").getJSONArray("coordinates")
                 val pt = P(c.getDouble(1), c.getDouble(0))
-                if (norm(pr.optString("street")) != norm(p.street) || Geo.dist(pt, p.at) > 8000) continue
+                if (norm(pr.optString("street")) != norm(p.street) || Geo.dist(pt, p.at) > 25000 || (p.city.isNotEmpty() && pr.optString("city").isNotEmpty() && norm(pr.optString("city")) != norm(p.city))) continue
                 val h = pr.optString("housenumber").uppercase().replace(" ", ""); val hn = h.takeWhile { it.isDigit() }.toIntOrNull() ?: continue
                 if (h == n.replace(" ", "")) exact = pt
                 if (hn !in found) found[hn] = pt
@@ -131,15 +159,15 @@ object Api {
             if (code == 200) { val a = JSONArray(body)
                 for (i in 0 until a.length()) { val r = a.getJSONObject(i); val ad = r.optJSONObject("address") ?: continue
                     val pt = P(r.getString("lat").toDouble(), r.getString("lon").toDouble())
-                    if (norm(ad.optString("road")) == norm(p.street) && ad.optString("house_number").takeWhile { it.isDigit() } == base.toString() && Geo.dist(pt, p.at) < 8000)
+                    if (norm(ad.optString("road")) == norm(p.street) && ad.optString("house_number").takeWhile { it.isDigit() } == base.toString() && Geo.dist(pt, p.at) < 25000)
                         return Place(name, listOf("Civico trovato", where).filter { it.isNotEmpty() }.joinToString(" · "), pt, true, p.street, p.city) } }
         }
         // stima: civici vicini dello stesso lato, allargando la ricerca finché ce n'è uno sotto e uno sopra
-        for (d in listOf(2, 6, 14, 30, 60)) {
+        for (d in listOf(2, 6, 14, 30)) {
             val below = { found.headMap(base).keys.lastOrNull { it % 2 == base % 2 } }
             val above = { found.tailMap(base, false).keys.firstOrNull { it % 2 == base % 2 } }
             if (below() != null && above() != null) break
-            for (k in listOf(base - d, base + d)) if (k > 0 && k !in found && (if (k < base) below() == null else above() == null)) { photon(k.toString()); delay(250) }
+            for (k in listOf(base - d, base + d)) if (k > 0 && k !in found && (if (k < base) below() == null else above() == null)) { photon(k.toString()); delay(700) }
         }
         val same = found.filterKeys { it % 2 == base % 2 }.ifEmpty { found }
         val lo = same.keys.filter { it < base }.maxOrNull(); val hi = same.keys.filter { it > base }.minOrNull()
