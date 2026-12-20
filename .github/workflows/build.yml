@@ -44,7 +44,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/lib/android/sdk/ndk
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-      - run: chmod +x gradlew && ./gradlew assembleDebug assembleDebugAndroidTest -Pabi=x86_64
+      - run: chmod +x gradlew && ./gradlew assembleDebug assembleDebugAndroidTest assembleRelease -Pabi=x86_64
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.api }}

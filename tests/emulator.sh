@@ -15,3 +15,24 @@ adb logcat -d > prove/logcat.txt
 adb pull /sdcard/Android/data/$P/files prove/schermate || true
 grep -h DRITTO prove/logcat.txt > prove/guida.txt || true
 [ "$(grep -c "^OK (" prove/risultato.txt)" = 4 ]
+[ $? = 0 ] || exit 1
+# --- APK definitivo (compresso), con GPS del telefono, servizio in primo piano e schermo spento
+adb uninstall $P.test; adb uninstall $P
+adb install -r app/build/outputs/apk/release/app-release.apk
+for p in ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION POST_NOTIFICATIONS; do adb shell pm grant $P android.permission.$p || true; done
+adb shell settings put secure location_mode 3
+adb logcat -c
+adb emu geo fix 12.4870 41.8600
+adb shell am start -W -a android.intent.action.VIEW -d "geo:41.8763,12.4810?q=41.8763,12.4810\(Piramide\)" $P
+for i in 1 2 3 4 5 6; do adb emu geo fix 12.4870 41.8600; sleep 3; done
+tap() { for i in 1 2 3 4 5 6; do adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; B=$(adb shell cat /sdcard/u.xml | grep -oE "text=\"$1\"[^>]*bounds=\"[^\"]*\"" | head -1 | grep -oE "[0-9]+" | tail -4 | tr '\n' ' '); set -- "$1" $B; [ -n "$5" ] && { adb shell input tap $((($2+$4)/2)) $((($3+$5)/2)); echo "tocco $1"; return; }; sleep 4; done; echo "non trovo $1"; }
+adb exec-out screencap -p > prove/finale-1.png
+tap Avvia; sleep 5
+adb shell input keyevent 26 # schermo spento
+for i in $(seq 1 12); do adb emu geo fix 12.4870 $(python3 -c "print(41.8600-$i*0.00025)"); sleep 2; done
+adb shell dumpsys activity services $P > prove/servizio.txt
+adb shell dumpsys notification --noredact | grep -E "android.(title|text)=" | grep -iE " m ·| km ·|min ·|Navigazione" | tee prove/notifica.txt
+adb shell input keyevent 224; adb shell wm dismiss-keyguard; sleep 6; adb exec-out screencap -p > prove/finale-2.png
+adb logcat -d > prove/logcat-finale.txt
+grep -A12 "FATAL EXCEPTION" prove/logcat-finale.txt | grep -A12 "$P" && exit 1
+grep -q "isForeground=true" prove/servizio.txt && [ -s prove/notifica.txt ] && adb shell pidof $P
