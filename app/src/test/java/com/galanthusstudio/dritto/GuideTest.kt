@@ -69,4 +69,9 @@ class GuideTest {
         assertEquals(38.5, d[0].lat, 1e-9); assertEquals(-126.453, d[2].lon, 1e-9)
         assertEquals(1.0, Geo.angle(0.0, 359.0), 1e-9); assertEquals(180.0, Geo.angle(10.0, 190.0), 1e-9)
     }
+
+    @Test fun frasi() {
+        assertEquals("Svolta a destra, poi svolta a sinistra su Via Roma.", Api.tidy("Svolta a destra. poi Svolta a sinistra su Via Roma."))
+        assertEquals("Entra nella rotonda e prendi la seconda uscita per Via Roma.", Api.tidy("Entra nella rotonda e prendi la 2a uscita per Via Roma."))
+    }
 }

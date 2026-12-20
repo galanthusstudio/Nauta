@@ -47,6 +47,8 @@ jobs:
           profile: pixel_6
           disable-animations: true
           disk-size: 4096M
+          ram-size: 4096M
+          heap-size: 512M
           script: bash tests/emulator.sh
       - if: always()
         env:

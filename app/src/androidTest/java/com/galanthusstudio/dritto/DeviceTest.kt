@@ -51,9 +51,9 @@ class DeviceTest {
         while (d < r.length + 12 && i < 2000) {
             val (p, b) = at(r, d); fix(p, b, 12.0)
             Hub.step?.let { if (!it.arrived) assertFalse("fuori strada a $d", it.offRoute) }
-            if (i in 0..26 || i % 60 == 0) Thread.sleep(1000) // un pezzo in tempo reale, per la mappa
+            Thread.sleep(if (i <= 26) 1000 else 150) // un pezzo in tempo reale, per la mappa
             if (i == 8) shot("04-guida"); if (i == 26) shot("05-guida")
-            d += 12; i++
+            d += if (i < 26) 12 else 24; i++
         }
         NavService.spoken.forEach { Log.i("DRITTO", "VOCE $it") }
         assertTrue("non arrivato", Hub.step!!.arrived); shot("06-arrivo")

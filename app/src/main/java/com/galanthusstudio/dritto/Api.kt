@@ -95,14 +95,19 @@ object Api {
         return out
     }
 
+    private val nth = listOf("prima", "seconda", "terza", "quarta", "quinta", "sesta", "settima", "ottava", "nona", "decima")
+    /** Frasi di Valhalla più naturali da leggere e da ascoltare. */
+    fun tidy(s: String) = s.replace(Regex("\\b(\\d+)a uscita")) { m -> (nth.getOrNull(m.groupValues[1].toInt() - 1) ?: m.groupValues[1] + "ª") + " uscita" }
+        .replace(Regex("[.,]? poi (\\p{L})")) { ", poi " + it.groupValues[1].lowercase() }.trim()
+
     private fun trip(t: JSONObject): Route {
         val leg = t.getJSONArray("legs").getJSONObject(0); val sum = t.getJSONObject("summary")
         val pts = Geo.decode(leg.getString("shape")).let { if (it.size < 2) it + it else it }
         val ms = leg.getJSONArray("maneuvers")
         val list = (0 until ms.length()).map { i ->
-            val m = ms.getJSONObject(i); val text = m.optString("instruction")
-            Maneuver(turn(m.getInt("type")), text, m.optString("verbal_transition_alert_instruction").ifEmpty { text },
-                m.optString("verbal_pre_transition_instruction").ifEmpty { text }, m.optString("verbal_post_transition_instruction"),
+            val m = ms.getJSONObject(i); val text = tidy(m.optString("instruction"))
+            Maneuver(turn(m.getInt("type")), text, tidy(m.optString("verbal_transition_alert_instruction")).ifEmpty { text },
+                tidy(m.optString("verbal_pre_transition_instruction")).ifEmpty { text }, m.optString("verbal_post_transition_instruction"),
                 m.getInt("begin_shape_index").coerceAtMost(pts.size - 1), m.getDouble("length") * 1000, m.getDouble("time"), m.optInt("roundabout_exit_count"))
         }
         return Route(pts, list, sum.getDouble("length") * 1000, sum.getDouble("time"), sum.optBoolean("has_toll"))
