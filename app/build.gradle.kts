@@ -18,10 +18,14 @@ android {
         ndk { abiFilters += ((findProperty("abi") as String?) ?: "arm64-v8a").split(",") }
     }
     // Chiave fissa: gli aggiornamenti si installano sopra la versione precedente.
-    signingConfigs { create("fixed") { storeFile = file("dritto.keystore"); storePassword = "dritto-app"; keyAlias = "dritto"; keyPassword = "dritto-app" } }
+    // La chiave NON è nel repository: su GitHub arriva dai segreti NAUTA_KEYSTORE_B64 e NAUTA_KEYSTORE_PASSWORD.
+    val ksPass = System.getenv("NAUTA_KEYSTORE_PASSWORD").orEmpty()
+    val ksFile = file("nauta.keystore")
+    val hasKey = ksPass.isNotEmpty() && ksFile.exists()
+    signingConfigs { if (hasKey) create("fixed") { storeFile = ksFile; storePassword = ksPass; keyAlias = "nauta"; keyPassword = ksPass } }
     buildTypes {
-        debug { signingConfig = signingConfigs.getByName("fixed") }
-        release { isMinifyEnabled = true; isShrinkResources = true; proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt")); signingConfig = signingConfigs.getByName("fixed") }
+        debug { if (hasKey) signingConfig = signingConfigs.getByName("fixed") }
+        release { isMinifyEnabled = true; isShrinkResources = true; proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt")); signingConfig = if (hasKey) signingConfigs.getByName("fixed") else signingConfigs.getByName("debug") }
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }

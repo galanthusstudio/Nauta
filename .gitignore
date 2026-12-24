@@ -4,3 +4,7 @@ local.properties
 .idea/
 *.iml
 __pycache__/
+
+# chiavi di firma: mai nel repository
+*.keystore
+*.jks

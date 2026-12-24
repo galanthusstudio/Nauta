@@ -18,7 +18,14 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4
+      - name: Chiave di firma
+        env:
+          KS: ${{ secrets.NAUTA_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KS" ]; then echo "$KS" | base64 -d > app/nauta.keystore; else echo "::warning::Segreti della chiave mancanti: APK firmato con chiave di prova"; fi
       - name: Test e APK
+        env:
+          NAUTA_KEYSTORE_PASSWORD: ${{ secrets.NAUTA_KEYSTORE_PASSWORD }}
         run: |
           chmod +x gradlew
           ./gradlew testReleaseUnitTest assembleRelease --stacktrace
@@ -51,7 +58,14 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/lib/android/sdk/ndk
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-      - run: chmod +x gradlew && ./gradlew assembleDebug assembleDebugAndroidTest assembleRelease -Pabi=x86_64
+      - name: Chiave di firma
+        env:
+          KS: ${{ secrets.NAUTA_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KS" ]; then echo "$KS" | base64 -d > app/nauta.keystore; else echo "::warning::Segreti della chiave mancanti: APK firmato con chiave di prova"; fi
+      - env:
+          NAUTA_KEYSTORE_PASSWORD: ${{ secrets.NAUTA_KEYSTORE_PASSWORD }}
+        run: chmod +x gradlew && ./gradlew assembleDebug assembleDebugAndroidTest assembleRelease -Pabi=x86_64
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.api }}
