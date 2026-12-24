@@ -3,6 +3,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      emulatore:
+        description: "Fai anche le prove sull'emulatore (consuma molti minuti)"
+        type: boolean
+        default: false
 permissions:
   contents: write
 jobs:
@@ -27,6 +32,8 @@ jobs:
           gh release view prove >/dev/null 2>&1 || gh release create prove --prerelease --title "Prove" --notes "File interni delle prove"
           gh release upload prove Nauta.apk --clobber
   emulatore:
+    # Solo se richiesto a mano: le prove sull'emulatore consumano molti minuti di GitHub
+    if: github.event_name == 'workflow_dispatch' && inputs.emulatore
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -67,6 +74,7 @@ jobs:
           gh release upload prove prove-${{ matrix.n }}.tgz --clobber
   release:
     needs: [apk, emulatore]
+    if: always() && needs.apk.result == 'success' && needs.emulatore.result != 'failure'
     runs-on: ubuntu-latest
     steps:
       - env:
