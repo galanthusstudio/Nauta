@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Dritto</string>
+    <string name="app_name">Nauta</string>
     <style name="Theme.App" parent="android:Theme.DeviceDefault.DayNight">
         <item name="android:windowActionBar">false</item>
         <item name="android:windowNoTitle">true</item>

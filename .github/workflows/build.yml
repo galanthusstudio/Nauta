@@ -17,15 +17,15 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew testReleaseUnitTest assembleRelease --stacktrace
-          cp app/build/outputs/apk/release/app-release.apk Dritto.apk
-          ls -la Dritto.apk
+          cp app/build/outputs/apk/release/app-release.apk Nauta.apk
+          ls -la Nauta.apk
       # lo spazio degli "artifact" di GitHub è limitato: si usano le Releases
       - env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           gh release view prove >/dev/null 2>&1 || gh release create prove --prerelease --title "Prove" --notes "File interni delle prove"
-          gh release upload prove Dritto.apk --clobber
+          gh release upload prove Nauta.apk --clobber
   emulatore:
     runs-on: ubuntu-latest
     strategy:
@@ -73,6 +73,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          gh release download prove -p Dritto.apk
+          gh release download prove -p Nauta.apk
           gh release delete latest --yes --cleanup-tag || true
-          gh release create latest Dritto.apk --title "Dritto (ultima versione)" --notes "Build ${GITHUB_SHA::7}"
+          gh release create latest Nauta.apk --title "Nauta (ultima versione)" --notes "Build ${GITHUB_SHA::7}"

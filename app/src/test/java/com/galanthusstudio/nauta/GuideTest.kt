@@ -1,4 +1,4 @@
-package com.galanthusstudio.dritto
+package com.galanthusstudio.nauta
 
 import org.junit.Assert.*
 import org.junit.Test

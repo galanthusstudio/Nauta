@@ -1,4 +1,4 @@
-package com.galanthusstudio.dritto
+package com.galanthusstudio.nauta
 
 import android.Manifest
 import android.annotation.SuppressLint
@@ -37,7 +37,7 @@ enum class Theme(val label: String) { AUTO("Automatico"), DAY("Giorno"), NIGHT("
 object Hub {
     lateinit var ctx: Context
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private val prefs by lazy { ctx.getSharedPreferences("dritto", Context.MODE_PRIVATE) }
+    private val prefs by lazy { ctx.getSharedPreferences("nauta", Context.MODE_PRIVATE) }
 
     fun init(c: Context) { ctx = c.applicationContext; load() }
 

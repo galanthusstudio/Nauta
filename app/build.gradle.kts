@@ -5,10 +5,10 @@ plugins {
 }
 
 android {
-    namespace = "com.galanthusstudio.dritto"
+    namespace = "com.galanthusstudio.nauta"
     compileSdk = 35
     defaultConfig {
-        applicationId = "com.galanthusstudio.dritto"
+        applicationId = "com.galanthusstudio.nauta"
         minSdk = 26
         targetSdk = 35
         val build = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1

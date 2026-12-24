@@ -1,4 +1,4 @@
-package com.galanthusstudio.dritto
+package com.galanthusstudio.nauta
 
 import android.Manifest
 import android.content.Intent

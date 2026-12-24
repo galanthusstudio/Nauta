@@ -1,6 +1,6 @@
 #!/bin/bash
 mkdir -p prove
-P=com.galanthusstudio.dritto
+P=com.galanthusstudio.nauta
 adb install -r -t app/build/outputs/apk/debug/app-debug.apk
 adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 adb logcat -c
@@ -13,7 +13,7 @@ done
 kill $M
 adb logcat -d > prove/logcat.txt
 adb pull /sdcard/Android/data/$P/files prove/schermate || true
-grep -h DRITTO prove/logcat.txt > prove/guida.txt || true
+grep -h NAUTA prove/logcat.txt > prove/guida.txt || true
 [ "$(grep -c "^OK (" prove/risultato.txt)" = 6 ]
 [ $? = 0 ] || exit 1
 # --- APK definitivo (compresso), con GPS del telefono, servizio in primo piano e schermo spento

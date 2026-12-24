@@ -1,4 +1,4 @@
-# Dritto
+# Nauta
 Navigatore Android leggero e gratuito: scrivi l'indirizzo, ti porta per la strada giusta. Niente traffico, segnalazioni, account o pubblicità.
 
 - Mappa: MapLibre + OpenFreeMap. Ricerca: Photon. Percorsi: Valhalla (FOSSGIS), con OSRM di riserva. Dati OpenStreetMap.

@@ -1,4 +1,4 @@
-package com.galanthusstudio.dritto
+package com.galanthusstudio.nauta
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -25,7 +25,7 @@ class NoRoute(m: String) : Exception(m)
 /** Servizi liberi su dati OpenStreetMap: Photon (ricerca), Valhalla e OSRM di FOSSGIS (percorsi). Massimo 1 richiesta al secondo. */
 object Api {
     private val http = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(25, TimeUnit.SECONDS).build()
-    private const val AGENT = "Dritto/1.0 (Android; studio.galanthus@gmail.com)"
+    private const val AGENT = "Nauta/1.0 (Android; studio.galanthus@gmail.com)"
     private var lastRoute = 0L
 
     private suspend fun call(r: Request.Builder): Pair<Int, String> = withContext(Dispatchers.IO) {
@@ -157,7 +157,7 @@ object Api {
         .replace(Regex("^v\\.?le\\b"), "viale").replace(Regex("^p\\.?za\\b"), "piazza").replace(Regex("[^a-z0-9]"), "")
 
     private var lastNominatim = 0L
-    private fun log(m: String) { runCatching { android.util.Log.i("DRITTO", "API $m") } }
+    private fun log(m: String) { runCatching { android.util.Log.i("NAUTA", "API $m") } }
 
     /**
      * Trova il civico chiesto su una via. Prima il punto esatto (Photon, poi Nominatim che conosce anche le numerazioni a intervalli);

@@ -1,4 +1,4 @@
-package com.galanthusstudio.dritto
+package com.galanthusstudio.nauta
 
 import android.content.Intent
 import android.provider.Settings
@@ -409,7 +409,7 @@ private fun Options() = Surface(Modifier.fillMaxSize(), color = MaterialTheme.co
         Section("Aspetto della mappa")
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) { Theme.entries.forEachIndexed { i, t -> SegmentedButton(Hub.theme == t, { Hub.changeTheme(t) }, SegmentedButtonDefaults.itemShape(i, 3), icon = {}) { Text(t.label, fontSize = 13.sp, maxLines = 1) } } }
         Section("Informazioni")
-        Text("Dritto ${BuildConfig.VERSION_NAME}\n\nMappe: OpenFreeMap © OpenMapTiles, dati © OpenStreetMap contributors. Percorsi: Valhalla e OSRM, server FOSSGIS. Ricerca: Photon di komoot. Motore della mappa: MapLibre.\n\nNessun account e nessuna pubblicità. Per calcolare il percorso, partenza e destinazione vengono inviate al server dei percorsi; i luoghi salvati restano nel telefono.",
+        Text("Nauta ${BuildConfig.VERSION_NAME}\n\nMappe: OpenFreeMap © OpenMapTiles, dati © OpenStreetMap contributors. Percorsi: Valhalla e OSRM, server FOSSGIS. Ricerca: Photon di komoot. Motore della mappa: MapLibre.\n\nNessun account e nessuna pubblicità. Per calcolare il percorso, partenza e destinazione vengono inviate al server dei percorsi; i luoghi salvati restano nel telefono.",
             Modifier.padding(horizontal = 20.dp, vertical = 6.dp), color = c.onSurfaceVariant, lineHeight = 21.sp)
     }
 }
